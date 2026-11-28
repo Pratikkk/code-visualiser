@@ -15,6 +15,7 @@ import {
   ExecStep,
   StackFrame,
   CallNode,
+  NodeKind,
 } from "@/lib/interpreter";
 
 export interface AiNode {
@@ -82,9 +83,10 @@ export function aiTraceToResult(trace: AiTraceJson): CompileResult {
   const nodes = new Map<string, FlowNode>();
   for (const n of trace?.nodes ?? []) {
     if (!n || typeof n.id !== "string") continue;
+    const kind = NODE_KINDS.has(n.kind) ? (n.kind as NodeKind) : ("process" as NodeKind);
     nodes.set(n.id, {
       id: n.id,
-      kind: NODE_KINDS.has(n.kind) ? n.kind : "process",
+      kind,
       label: String(n.label ?? ""),
       line: Math.max(0, Math.floor(Number(n.line) || 0)),
       col: Math.max(0, Math.floor(Number(n.col) || 0)),

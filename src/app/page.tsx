@@ -7,6 +7,7 @@ import { SAMPLES } from "@/lib/samples";
 import { makePrediction, PredictQuestion } from "@/lib/predict";
 import { buildShareUrl, decodeShare } from "@/lib/share";
 import { buildReportMarkdown, downloadMarkdown } from "@/lib/report";
+import { tracePythonLocal } from "@/lib/python-runner";
 import { useToast } from "@/hooks/use-toast";
 import { FlowChartCanvas } from "@/components/visualizer/FlowChartCanvas";
 import { CodeEditor } from "@/components/visualizer/CodeEditor";
@@ -89,7 +90,7 @@ const SHORTCUTS = [
 
 const LANG_HINTS: Record<string, string> = {
   javascript: "Supports let/const, if/else, while/for, functions, arrays, console.log",
-  python: "Simulated by AI: def, for/while, if/elif/else, lists, print, f-strings",
+  python: "Runs locally in browser via Pyodide (WASM): def, for/while, if/elif/else, lists, print, f-strings",
   cpp: "Simulated by AI: main(), if/else, for/while, arrays, cout, functions",
 };
 
@@ -132,6 +133,9 @@ export default function Home() {
     try {
       if (lang === "javascript") {
         setResult(compileAndTrace(src));
+      } else if (lang === "python") {
+        const trace = await tracePythonLocal(src);
+        setResult(aiTraceToResult(trace));
       } else {
         const res = await fetch("/api/analyze", {
           method: "POST",
@@ -599,7 +603,7 @@ export default function Home() {
                 onClick={() => visualize(code, language)}
                 disabled={analyzing}
                 className="h-11 bg-emerald-600 text-white hover:bg-emerald-700"
-                aria-label={language === "javascript" ? "Visualize code" : "Analyze code with AI"}
+                aria-label={language === "javascript" ? "Visualize code" : "Visualize code"}
               >
                 {analyzing ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -609,10 +613,8 @@ export default function Home() {
                 {analyzing
                   ? language === "javascript"
                     ? "Visualizing..."
-                    : "AI is simulating..."
-                  : language === "javascript"
-                    ? "Visualize"
-                    : "Visualize with AI"}
+                    : "Running locally..."
+                  : "Visualize"}
               </Button>
               <p className="text-center text-xs text-zinc-400">{LANG_HINTS[language]}</p>
             </CardContent>
@@ -1083,8 +1085,8 @@ export default function Home() {
                     stepDesc={currentStep?.desc}
                     stepIndex={stepIdx}
                     totalSteps={Math.max(steps.length - 1, 0)}
-                    nodeLabel={activeNodeId && flow?.nodes.get(activeNodeId)?.label}
-                    nodeKind={activeNodeId && flow?.nodes.get(activeNodeId)?.kind}
+                    nodeLabel={activeNodeId ? flow?.nodes.get(activeNodeId)?.label : undefined}
+                    nodeKind={activeNodeId ? flow?.nodes.get(activeNodeId)?.kind : undefined}
                     vars={currentStep?.vars ?? []}
                     output={outputsSoFar}
                   />
@@ -1122,10 +1124,10 @@ export default function Home() {
       </Dialog>
 
       {/* sticky footer */}
-      <footer className="mt-auto border-t border-zinc-200 bg-white">
+<footer className="mt-auto border-t border-zinc-200 bg-white">
         <div className="mx-auto flex h-11 w-full max-w-[1680px] items-center justify-between px-4 text-xs text-zinc-400">
-          <span>Code Visualizer — step-through flowcharts, breakpoints, insights, shareable links &amp; AI tutoring</span>
-          <span className="hidden sm:inline">JavaScript runs in your browser. Python &amp; C++ are simulated by AI before visualizing.</span>
+          <span>Code Visualizer — step-through flowcharts, breakpoints, insights, shareable links & AI tutoring</span>
+          <span className="hidden sm:inline">JavaScript & Python run in your browser. C++ is simulated by AI before visualizing.</span>
         </div>
       </footer>
     </div>
