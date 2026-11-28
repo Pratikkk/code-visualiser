@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import ZAI from "z-ai-web-dev-sdk";
+import { callModel } from "@/lib/ai-model";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -72,16 +72,11 @@ Use Markdown. Never invent variables or behavior that is not in the provided dat
       ].join("\n");
     }
 
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: "assistant", content: systemPrompt },
-        { role: "user", content: userContent },
-      ],
-      thinking: { type: "disabled" },
-    });
+    const explanation = await callModel([
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userContent },
+    ]);
 
-    const explanation = completion.choices[0]?.message?.content;
     if (!explanation || !explanation.trim()) {
       return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }

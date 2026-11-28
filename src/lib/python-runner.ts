@@ -4,7 +4,15 @@
 // with aiTraceToResult (AiTraceJson format)
 // ---------------------------------------------------------------------------
 
-import { loadPyodide } from "pyodide";
+// Dynamic import to avoid "expression is too dynamic" errors in Next.js/Turbopack
+let loadPyodideFn: ((options?: any) => Promise<any>) | null = null;
+
+async function getLoadPyodide() {
+  if (loadPyodideFn) return loadPyodideFn;
+  const mod = await import("pyodide");
+  loadPyodideFn = mod.loadPyodide;
+  return loadPyodideFn;
+}
 
 interface PyTraceStep {
   nodeId: string;
@@ -22,11 +30,12 @@ interface PyTraceResult {
   error?: { message: string; line?: number };
 }
 
-let pyodideInstance: Awaited<ReturnType<typeof loadPyodide>> | null = null;
+let pyodideInstance: any = null;
 let tracerModule: any = null;
 
 async function initPyodide() {
   if (pyodideInstance) return pyodideInstance;
+  const loadPyodide = await getLoadPyodide();
   pyodideInstance = await loadPyodide({
     indexURL: "https://cdn.jsdelivr.net/pyodide/v0.27.0/full/",
     stdout: () => {},

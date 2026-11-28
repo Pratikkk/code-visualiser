@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import ZAI from "z-ai-web-dev-sdk";
 import JSON5 from "json5";
 
 export const runtime = "nodejs";
@@ -9,6 +8,74 @@ const LANGUAGES: Record<string, string> = {
   python: "Python",
   cpp: "C++",
 };
+
+// Model provider: "nvidia" uses NVIDIA NIM free API (OpenAI-compatible chat);
+// anything else uses a local Ollama-compatible server.
+const PROVIDER = process.env.VISUALIZE_PROVIDER ?? "ollama";
+
+// Local model server (Ollama / llama.cpp / any OpenAI-compatible chat API).
+const OLLAMA_HOST = process.env.OLLAMA_HOST ?? "http://localhost:11434";
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL ?? "qwen2.5-coder:3b";
+
+async function callLocalModel(messages: { role: string; content: string }[]): Promise<string> {
+  const res = await fetch(`${OLLAMA_HOST}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model: OLLAMA_MODEL,
+      messages,
+      stream: false,
+      format: "json",
+      options: { temperature: 0 },
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Local model at ${OLLAMA_HOST} returned ${res.status}: ${text}`);
+  }
+  const data = await res.json();
+  return data.message?.content ?? "";
+}
+
+// NVIDIA NIM free API (OpenAI-compatible chat completions).
+// Get a free API key at https://build.nvidia.com/
+const NVIDIA_BASE_URL = process.env.NVIDIA_BASE_URL ?? "https://integrate.api.nvidia.com/v1";
+const NVIDIA_MODEL = process.env.NVIDIA_MODEL ?? "nvidia/nemotron-mini-4b-instruct";
+const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY ?? "";
+
+async function callNvidiaModel(messages: { role: string; content: string }[]): Promise<string> {
+  if (!NVIDIA_API_KEY) {
+    throw new Error(
+      "NVIDIA_API_KEY is not set. Get a free key at https://build.nvidia.com/ and add it to .env",
+    );
+  }
+  const res = await fetch(`${NVIDIA_BASE_URL}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${NVIDIA_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: NVIDIA_MODEL,
+      messages,
+      temperature: 0,
+      stream: false,
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`NVIDIA API returned ${res.status}: ${text}`);
+  }
+  const data = await res.json();
+  return data.choices?.[0]?.message?.content ?? "";
+}
+
+async function callModel(messages: { role: string; content: string }[]): Promise<string> {
+  if (PROVIDER === "nvidia") {
+    return callNvidiaModel(messages);
+  }
+  return callLocalModel(messages);
+}
 
 const SYSTEM_PROMPT = `You are a deterministic code simulator that converts a program into a machine-readable visualization trace, like a debugger stepping through every statement. You simulate the program EXACTLY — never guess or invent behavior.
 
@@ -65,16 +132,10 @@ export async function POST(req: NextRequest) {
       "```",
     ].join("\n");
 
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: "assistant", content: SYSTEM_PROMPT },
-        { role: "user", content: userContent },
-      ],
-      thinking: { type: "disabled" },
-    });
-
-    let raw = completion.choices[0]?.message?.content ?? "";
+    let raw = await callModel([
+      { role: "assistant", content: SYSTEM_PROMPT },
+      { role: "user", content: userContent },
+    ]);
     if (!raw.trim()) {
       return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import ZAI from "z-ai-web-dev-sdk";
 import JSON5 from "json5";
+import { callModel } from "@/lib/ai-model";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -65,16 +65,11 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join("\n");
 
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: "assistant", content: SYSTEM_PROMPT },
-        { role: "user", content: userContent },
-      ],
-      thinking: { type: "disabled" },
-    });
+    let raw = await callModel([
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: userContent },
+    ]);
 
-    let raw = completion.choices[0]?.message?.content ?? "";
     if (!raw.trim()) {
       return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }
