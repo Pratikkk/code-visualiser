@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { compileAndTrace, CompileResult } from "@/lib/interpreter";
+import { compileAndTrace, CompileResult, ExecStep } from "@/lib/interpreter";
 import { aiTraceToResult } from "@/lib/ai-trace";
 import { SAMPLES } from "@/lib/samples";
 import { makePrediction, PredictQuestion } from "@/lib/predict";
 import { buildShareUrl, decodeShare } from "@/lib/share";
 import { buildReportMarkdown, downloadMarkdown } from "@/lib/report";
 import { tracePythonLocal } from "@/lib/python-runner";
+import { sfx, classifyStepSound } from "@/lib/sounds";
 import { useToast } from "@/hooks/use-toast";
 import { FlowChartCanvas } from "@/components/visualizer/FlowChartCanvas";
 import { CodeEditor } from "@/components/visualizer/CodeEditor";
@@ -54,6 +55,8 @@ import {
   FileDown,
   Repeat,
   Layers,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import {
   Dialog,
@@ -85,6 +88,7 @@ const SHORTCUTS = [
   { keys: "]", label: "Next console output" },
   { keys: "B", label: "Toggle breakpoint at current line" },
   { keys: "L", label: "Toggle loop playback" },
+  { keys: "S", label: "Toggle sound effects" },
   { keys: "Ctrl/⌘ + Enter", label: "Visualize code" },
   { keys: "?", label: "Show this help" },
 ];
@@ -114,6 +118,13 @@ export default function Home() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [loop, setLoop] = useState(false);
   const [restored, setRestored] = useState(false);
+  const [sfxMuted, setSfxMuted] = useState(() => {
+    try {
+      return localStorage.getItem("cv-sfx") === "0";
+    } catch {
+      return false;
+    }
+  });
   const outputRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
 
@@ -188,6 +199,30 @@ export default function Home() {
     }
     setRestored(true);
   }, []);
+
+  // persist sfx mute preference and apply it to the player
+  useEffect(() => {
+    try {
+      localStorage.setItem("cv-sfx", sfxMuted ? "0" : "1");
+    } catch {
+      // storage may be unavailable (private mode)
+    }
+    sfx.setMuted(sfxMuted);
+  }, [sfxMuted]);
+
+  // play a sound whenever the active step advances (manual step or playback)
+  const prevStepRef = useRef<ExecStep | null>(null);
+  useEffect(() => {
+    // skip the very first render / program load (step 0 has no prior step)
+    if (stepIdx <= 0) {
+      prevStepRef.current = currentStep;
+      return;
+    }
+    const prev = prevStepRef.current;
+    const sound = classifyStepSound(currentStep, prev);
+    sfx.play(sound.kind, sound.volume);
+    prevStepRef.current = currentStep;
+  }, [stepIdx, currentStep, sfxMuted]);
 
   // autosave the editor draft so a refresh never loses work
   useEffect(() => {
@@ -346,11 +381,15 @@ export default function Home() {
       } else if (e.key.toLowerCase() === "l") {
         e.preventDefault();
         setLoop((l) => !l);
+      } else if (e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        sfx.ensureStarted();
+        setSfxMuted((m) => !m);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [requestNext, predictMode, stop, jumpOutput, toggleBreakpoint, steps, stepIdx]);
+  }, [requestNext, predictMode, stop, jumpOutput, toggleBreakpoint, steps, stepIdx, setSfxMuted]);
 
   const activeNodeId = useMemo(() => {
     if (!currentStep || !flow) return null;
@@ -807,6 +846,7 @@ export default function Home() {
                       </Button>
                       <Button
                         onClick={() => {
+                          sfx.ensureStarted();
                           if (predictMode) return;
                           if (atEnd) {
                             setStepIdx(0);
@@ -956,6 +996,23 @@ export default function Home() {
                         </div>
                       )}
                     </div>
+
+                    {/* sound on/off toggle */}
+                    <div className="mx-2 h-4 w-px bg-zinc-200" aria-hidden />
+                    <Button
+                      variant={sfxMuted ? "outline" : "default"}
+                      size="icon"
+                      onClick={() => {
+                        sfx.ensureStarted();
+                        setSfxMuted((m) => !m);
+                      }}
+                      className={`h-11 w-11 ${sfxMuted ? "text-zinc-500" : "text-emerald-600 hover:text-emerald-700"}`}
+                      aria-pressed={!sfxMuted}
+                      aria-label={sfxMuted ? "Unmute sound effects" : "Mute sound effects"}
+                      title={sfxMuted ? "Unmute sound effects (S)" : "Mute sound effects (S)"}
+                    >
+                      {sfxMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                    </Button>
                   </div>
                 </>
               ) : (
