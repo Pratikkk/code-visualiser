@@ -15,6 +15,7 @@ import { AiTutorPanel } from "@/components/visualizer/AiTutorPanel";
 import { CallStackPanel } from "@/components/visualizer/CallStackPanel";
 import { RecursionTreePanel } from "@/components/visualizer/RecursionTreePanel";
 import { MemoryPanel } from "@/components/visualizer/MemoryPanel";
+import { ComplexityPanel } from "@/components/visualizer/ComplexityPanel";
 import { PredictionOverlay } from "@/components/visualizer/PredictionOverlay";
 import { QuizPanel } from "@/components/visualizer/QuizPanel";
 import { Button } from "@/components/ui/button";
@@ -979,7 +980,7 @@ export default function Home() {
           <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)]">
             <CardContent className="flex min-h-0 flex-1 flex-col px-4 py-4">
               <Tabs defaultValue="vars" className="flex min-h-0 flex-1 flex-col gap-3">
-                <TabsList className="grid h-9 w-full grid-cols-7">
+                <TabsList className="grid h-9 w-full grid-cols-8">
                   <TabsTrigger value="vars" className="px-1 text-[11px]" title="Variables">Vars</TabsTrigger>
                   <TabsTrigger value="console" className="px-1 text-[11px]" title="Console output">Output</TabsTrigger>
                   <TabsTrigger value="memory" className="px-1 text-[11px]" title="Memory view">Memory</TabsTrigger>
@@ -987,6 +988,7 @@ export default function Home() {
                   <TabsTrigger value="tree" className="px-1 text-[11px]" title="Recursion tree">Tree</TabsTrigger>
                   <TabsTrigger value="quiz" className="px-1 text-[11px]" title="Quiz mode">Quiz</TabsTrigger>
                   <TabsTrigger value="ai" className="px-1 text-[11px]" title="AI tutor">AI Tutor</TabsTrigger>
+                  <TabsTrigger value="complexity" className="px-1 text-[11px]" title="Big-O analysis">Big-O</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="vars" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
@@ -1089,6 +1091,19 @@ export default function Home() {
                     nodeKind={activeNodeId ? flow?.nodes.get(activeNodeId)?.kind : undefined}
                     vars={currentStep?.vars ?? []}
                     output={outputsSoFar}
+                  />
+                </TabsContent>
+
+                <TabsContent
+                  value="complexity"
+                  key={vizCode}
+                  className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden"
+                >
+                  <ComplexityPanel
+                    code={vizCode}
+                    language={language}
+                    steps={steps}
+                    calls={result?.calls}
                   />
                 </TabsContent>
               </Tabs>
