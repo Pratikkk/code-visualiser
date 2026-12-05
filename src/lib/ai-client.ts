@@ -1,5 +1,6 @@
 // ---------------------------------------------------------------------------
 // AI client: NVIDIA Nemotron via OpenAI SDK with smart model selection
+// Only two models: GLM-5-3-Flash (fast, 1M context) and Nemotron 3 Ultra (best quality, 1M context)
 // ---------------------------------------------------------------------------
 
 import OpenAI from "openai";
@@ -39,175 +40,64 @@ export interface ModelInfo {
   freeEndpoint: boolean;
 }
 
-// Model registry - all free NVIDIA NIM endpoints suitable for code tasks
+// Model registry - only two models
 export const MODEL_REGISTRY: Record<string, ModelInfo> = {
-  // Ultra-fast small models
-  "nemotron-3.5-bolt-e4b": {
-    id: "nvidia/nemotron-3.5-bolt-e4b",
-    name: "Nemotron 3.5 Bolt E4B",
-    activeParams: "4B",
-    contextWindow: 8192,
-    strengths: ["fastest", "reasoning", "tool-calling", "agentic-chat"],
-    speedTier: "fastest",
-    jsonModeReliable: false,
-    bestFor: ["simple-traces", "quick-explanations", "low-latency"],
-    freeEndpoint: true,
-  },
-  "nemotron-3.5-lightning-30b-a3b": {
-    id: "nvidia/nemotron-3.5-lightning-30b-a3b",
-    name: "Nemotron 3.5 Lightning 30B-A3B",
-    activeParams: "3B (MoE)",
-    contextWindow: 8192,
-    strengths: ["fast", "moe-efficient", "agentic-tasks", "domain-accuracy"],
+  // Fast general with 1M context - primary for speed
+  "glm-5-3-flash": {
+    id: "z-ai/glm-5-3-flash",
+    name: "GLM 5 3 Flash",
+    activeParams: "18B (MoE)",
+    totalParams: "320B",
+    contextWindow: 1_000_000,
+    strengths: ["1M-context", "fast", "hybrid-attention", "reasoning", "tool-calling", "fp8-weights", "coding"],
     speedTier: "fast",
     jsonModeReliable: false,
-    bestFor: ["balanced-speed-quality", "medium-code", "general-purpose"],
+    bestFor: ["large-codebase", "fast-reasoning", "tool-calling", "general-purpose", "long-context", "simple-traces", "quick-explanations"],
     freeEndpoint: true,
   },
 
-  // High-quality large context models
+  // Best quality with 1M context - primary for complex tasks
   "nemotron-3-ultra-550b-a55b": {
     id: "nvidia/nemotron-3-ultra-550b-a55b",
     name: "Nemotron 3 Ultra 550B-A55B",
     activeParams: "55B",
     totalParams: "550B",
     contextWindow: 1_000_000,
-    strengths: ["1M-context", "hybrid-mamba-transformer", "coding", "agentic-reasoning", "planning", "tool-calling"],
+    strengths: ["1M-context", "hybrid-mamba-transformer", "coding", "agentic-reasoning", "planning", "tool-calling", "best-quality"],
     speedTier: "slow",
     jsonModeReliable: false,
-    bestFor: ["large-codebase", "full-repo-analysis", "complex-recursion", "long-context"],
-    freeEndpoint: true,
-  },
-  "kimi-k3.1-pro": {
-    id: "moonshotai/kimi-k3.1-pro",
-    name: "Kimi K3.1 Pro",
-    activeParams: "27B (MoE)",
-    totalParams: "3T",
-    contextWindow: 1_000_000,
-    strengths: ["1M-context", "agentic-coding", "specialized-for-code", "3d-modeling"],
-    speedTier: "balanced",
-    jsonModeReliable: false,
-    bestFor: ["large-codebase", "coding-tasks", "agentic-workflows"],
-    freeEndpoint: true,
-  },
-
-  // Best JSON mode support
-  "mistral-large-4-1t-a52b": {
-    id: "mistralai/mistral-large-4-1t-a52b",
-    name: "Mistral Large 4",
-    activeParams: "52B (MoE)",
-    totalParams: "1T",
-    contextWindow: 131072,
-    strengths: ["json-mode", "structured-outputs", "function-calling", "reasoning", "dspark-speculative-decoding"],
-    speedTier: "balanced",
-    jsonModeReliable: true,
-    bestFor: ["reliable-json", "quiz-generation", "structured-tasks", "function-calling"],
-    freeEndpoint: true,
-  },
-
-  // Current model (kept for compatibility)
-  "nemotron-3.5-super-vl-120b-a12b": {
-    id: "nvidia/nemotron-3.5-super-vl-120b-a12b",
-    name: "Nemotron 3.5 Super VL",
-    activeParams: "12B",
-    totalParams: "120B",
-    contextWindow: 131072,
-    strengths: ["multimodal", "reasoning", "coding", "tool-calling"],
-    speedTier: "slow",
-    jsonModeReliable: false,
-    bestFor: ["multimodal", "complex-reasoning"],
-    freeEndpoint: true,
-  },
-
-  // Coding-specialized
-  "laguna-xs-2.1": {
-    id: "poolside/laguna-xs-2.1",
-    name: "Laguna XS 2.1",
-    activeParams: "33B (MoE)",
-    contextWindow: 131072,
-    strengths: ["coding-specialized", "terminal-tasks", "long-horizon", "agentic-coding"],
-    speedTier: "balanced",
-    jsonModeReliable: false,
-    bestFor: ["coding-tasks", "terminal-workflows", "code-generation"],
-    freeEndpoint: true,
-  },
-
-  // General reasoning
-  "step-5-preview": {
-    id: "stepfun-ai/step-5-preview",
-    name: "Step 5 Preview",
-    activeParams: "27B (MoE)",
-    totalParams: "600B",
-    contextWindow: 1_000_000,
-    strengths: ["1M-context", "reasoning", "tool-calling", "multimodal"],
-    speedTier: "balanced",
-    jsonModeReliable: false,
-    bestFor: ["large-context", "reasoning", "tool-use"],
-    freeEndpoint: true,
-  },
-
-  // Fast general
-  "glm-5-3-flash": {
-    id: "z-ai/glm-5-3-flash",
-    name: "GLM 5 3 Flash",
-    activeParams: "18B (MoE)",
-    totalParams: "320B",
-    contextWindow: 131072,
-    strengths: ["fast", "hybrid-attention", "reasoning", "tool-calling", "fp8-weights"],
-    speedTier: "fast",
-    jsonModeReliable: false,
-    bestFor: ["fast-reasoning", "tool-calling", "general-purpose"],
+    bestFor: ["large-codebase", "full-repo-analysis", "complex-recursion", "long-context", "complex-reasoning", "best-quality"],
     freeEndpoint: true,
   },
 };
 
-// Default fallback chain (fastest → best quality)
+// Default fallback chain (fast → best quality)
 export const DEFAULT_FALLBACK_CHAIN = [
-  "nemotron-3.5-bolt-e4b",
-  "nemotron-3.5-lightning-30b-a3b",
   "glm-5-3-flash",
-  "mistral-large-4-1t-a52b",
-  "laguna-xs-2.1",
-  "kimi-k3.1-pro",
   "nemotron-3-ultra-550b-a55b",
-  "step-5-preview",
-  "nemotron-3.5-super-vl-120b-a12b",
 ];
 
 // Task-specific model preferences
 export const TASK_MODEL_PREFERENCES: Record<string, string[]> = {
   analyze: [
-    "nemotron-3.5-lightning-30b-a3b",  // fast, good for traces
-    "nemotron-3.5-bolt-e4b",           // fastest for simple code
-    "laguna-xs-2.1",                   // coding-specialized
-    "kimi-k3.1-pro",                   // 1M context for large code
+    "glm-5-3-flash",                   // fast, 1M context for large code
     "nemotron-3-ultra-550b-a55b",      // best quality for complex
-    "mistral-large-4-1t-a52b",         // reliable JSON
   ],
   explain: [
-    "nemotron-3.5-lightning-30b-a3b",
-    "glm-5-3-flash",
-    "nemotron-3.5-bolt-e4b",
-    "kimi-k3.1-pro",
-    "nemotron-3-ultra-550b-a55b",
+    "glm-5-3-flash",                   // fast reasoning
+    "nemotron-3-ultra-550b-a55b",      // best quality
   ],
   quiz: [
-    "nemotron-3.5-bolt-e4b",           // fastest (4B) - try first for simple quiz
-    "nemotron-3.5-lightning-30b-a3b",  // fast with few-shot format enforcement
     "glm-5-3-flash",                   // fast reasoning
-    "mistral-large-4-1t-a52b",         // reliable JSON fallback
+    "nemotron-3-ultra-550b-a55b",      // best quality
   ],
   complexity: [
-    "nemotron-3.5-lightning-30b-a3b",
-    "glm-5-3-flash",
-    "mistral-large-4-1t-a52b",
-    "nemotron-3-ultra-550b-a55b",
+    "glm-5-3-flash",                   // fast reasoning
+    "nemotron-3-ultra-550b-a55b",      // best quality
   ],
   chat: [
-    "nemotron-3.5-lightning-30b-a3b",
-    "glm-5-3-flash",
-    "nemotron-3.5-bolt-e4b",
-    "kimi-k3.1-pro",
+    "glm-5-3-flash",                   // fast reasoning
+    "nemotron-3-ultra-550b-a55b",      // best quality
   ],
 };
 
@@ -271,28 +161,26 @@ export function selectModel(opts: AIChatOptions): string {
 
   // Filter by requirements
   if (requireJsonMode) {
-    candidates = candidates.filter(m => MODEL_REGISTRY[m]?.jsonModeReliable);
-    // If no JSON-reliable model in task prefs, add Mistral
-    if (candidates.length === 0) candidates = ["mistral-large-4-1t-a52b", ...DEFAULT_FALLBACK_CHAIN];
+    // Neither model has reliable JSON mode, but we can still try
+    // Keep both in fallback chain
   }
 
-  // Large codebase → need 1M context
+  // Large codebase → both have 1M context, prefer speed if requested
   if (complexity === "large-codebase" || codeLength > 30000) {
-    candidates = candidates.filter(m => (MODEL_REGISTRY[m]?.contextWindow ?? 0) >= 500_000);
-    if (candidates.length === 0) candidates = ["kimi-k3.1-pro", "nemotron-3-ultra-550b-a55b", "step-5-preview"];
-  }
-
-  // Prefer speed → filter to fast models
-  if (preferSpeed) {
-    candidates = candidates.filter(m => ["fastest", "fast"].includes(MODEL_REGISTRY[m]?.speedTier ?? ""));
-    if (candidates.length === 0) candidates = ["nemotron-3.5-bolt-e4b", "nemotron-3.5-lightning-30b-a3b", "glm-5-3-flash"];
+    if (preferSpeed) {
+      candidates = ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"];
+    } else {
+      candidates = ["nemotron-3-ultra-550b-a55b", "glm-5-3-flash"];
+    }
+  } else if (preferSpeed) {
+    candidates = ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"];
   }
 
   // Ensure all candidates exist in registry
   candidates = candidates.filter(m => MODEL_REGISTRY[m]);
 
   // Return first valid candidate, or default
-  return candidates[0] ?? "nemotron-3.5-lightning-30b-a3b";
+  return candidates[0] ?? "glm-5-3-flash";
 }
 
 /**
@@ -314,9 +202,7 @@ export function getModelInfo(key: string): ModelInfo | undefined {
  * Many models (Nemotron, Mistral, etc.) output reasoning first, then the answer.
  */
 function extractAnswer(content: string, reasoning?: string): string {
-  // If there's explicit reasoning_content, the actual answer is usually in content
   if (content?.trim()) {
-    // Remove common reasoning prefixes
     let cleaned = content.trim();
     
     // Remove "Here's a thinking process:" style prefixes (including multi-line)
@@ -325,8 +211,7 @@ function extractAnswer(content: string, reasoning?: string): string {
     // Remove numbered thinking steps (1. 2. 3.) at start of lines
     cleaned = cleaned.replace(/^\d+\.\s+/gm, "").trim();
     
-    // Remove "Here's a thinking process:" and similar phrases anywhere in first 500 chars
-    const earlyPart = cleaned.slice(0, 500);
+    // Remove reasoning phrases anywhere in first 500 chars
     const reasoningPatterns = [
       /^.*?here'?s a thinking process:?/is,
       /^.*?thinking process:?/is,
@@ -337,7 +222,7 @@ function extractAnswer(content: string, reasoning?: string): string {
       /^.*?step \d+:?/is,
       /^.*?first,/is,
       /^.*?to solve this.*?\n/is,
-      /^.*?\d+\..*?\n.*?\d+\..*?\n/is,  // Multiple numbered steps at start
+      /^.*?\d+\..*?\n.*?\d+\..*?\n/is,
     ];
     
     for (const pattern of reasoningPatterns) {
@@ -364,7 +249,6 @@ function extractAnswer(content: string, reasoning?: string): string {
       !/\{.*\}|\[.*\]/.test(cleaned);
     
     if (looksLikeReasoning && reasoning?.trim()) {
-      // Try to extract from reasoning content
       const reasonCleaned = extractAnswer(reasoning, "");
       if (reasonCleaned) return reasonCleaned;
     }
@@ -392,7 +276,7 @@ export async function chatCompletion(opts: AIChatOptions): Promise<string> {
   const modelId = getModelId(modelKey);
   const modelInfo = MODEL_REGISTRY[modelKey];
 
-  const timeoutMs = opts.timeoutMs ?? (modelInfo?.speedTier === "fastest" ? 30_000 : modelInfo?.speedTier === "fast" ? 45_000 : 90_000);
+  const timeoutMs = opts.timeoutMs ?? (modelInfo?.speedTier === "fast" ? 60_000 : 120_000);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -402,7 +286,7 @@ export async function chatCompletion(opts: AIChatOptions): Promise<string> {
       messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
       temperature: opts.temperature ?? 0,
       top_p: opts.top_p ?? 1,
-      max_tokens: opts.max_tokens ?? (modelInfo?.contextWindow && modelInfo.contextWindow > 100000 ? 8192 : 4096),
+      max_tokens: opts.max_tokens ?? (modelInfo?.contextWindow && modelInfo.contextWindow > 100000 ? 12288 : 4096),
       seed: opts.seed ?? 42,
       response_format: opts.jsonMode && modelInfo?.jsonModeReliable ? { type: "json_object" } : undefined,
       stream: false,
@@ -443,7 +327,7 @@ export async function chatCompletionWithModel(
   const modelId = getModelId(modelKey);
   const modelInfo = MODEL_REGISTRY[modelKey];
 
-  const timeoutMs = opts.timeoutMs ?? 90_000;
+  const timeoutMs = opts.timeoutMs ?? (modelInfo?.speedTier === "fast" ? 60_000 : 120_000);
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -453,7 +337,7 @@ export async function chatCompletionWithModel(
       messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
       temperature: opts.temperature ?? 0,
       top_p: opts.top_p ?? 1,
-      max_tokens: opts.max_tokens ?? 4096,
+      max_tokens: opts.max_tokens ?? (modelInfo?.contextWindow && modelInfo.contextWindow > 100000 ? 12288 : 4096),
       seed: opts.seed ?? 42,
       response_format: opts.jsonMode && modelInfo?.jsonModeReliable ? { type: "json_object" } : undefined,
       stream: false,
@@ -502,7 +386,7 @@ export async function chatCompletionWithFallback(
       try {
         return await chatCompletionWithModel(modelKey, {
           ...opts,
-          timeoutMs: opts.timeoutMs ?? (MODEL_REGISTRY[modelKey]?.speedTier === "fastest" ? 30_000 : 60_000),
+          timeoutMs: opts.timeoutMs ?? (MODEL_REGISTRY[modelKey]?.speedTier === "fast" ? 60_000 : 120_000),
         });
       } catch (err) {
         lastErr = err instanceof Error ? err : new Error(String(err));
