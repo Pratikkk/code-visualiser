@@ -11,6 +11,10 @@ export interface AIMessage {
 
 export interface AIChatOptions {
   messages: AIMessage[];
+  temperature?: number;
+  top_p?: number;
+  max_tokens?: number;
+  seed?: number;
 }
 
 const NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
@@ -19,6 +23,30 @@ const client = new OpenAI({
   baseURL: "https://integrate.api.nvidia.com/v1",
   apiKey: process.env.NVIDIA_API_KEY,
 });
+
+// ---------------------------------------------------------------------------
+// In-memory LRU cache for analyze results (code + language -> trace JSON).
+// Repeated analysis of the same program is served instantly without calling NVIDIA.
+// ---------------------------------------------------------------------------
+const ANALYZE_CACHE = new Map<string, string>();
+const ANALYZE_CACHE_MAX = 200;
+
+function cacheKey(code: string, language: string): string {
+  return `${language}::${code}`;
+}
+
+export function getCachedAnalyze(code: string, language: string): string | undefined {
+  return ANALYZE_CACHE.get(cacheKey(code, language));
+}
+
+export function setCachedAnalyze(code: string, language: string, trace: string): void {
+  const key = cacheKey(code, language);
+  if (ANALYZE_CACHE.size >= ANALYZE_CACHE_MAX) {
+    const firstKey = ANALYZE_CACHE.keys().next().value;
+    if (firstKey !== undefined) ANALYZE_CACHE.delete(firstKey);
+  }
+  ANALYZE_CACHE.set(key, trace);
+}
 
 /** Send a non-streaming chat-completion request to NVIDIA Nemotron (for JSON outputs). */
 export async function chatCompletion(opts: AIChatOptions): Promise<string> {
@@ -29,11 +57,10 @@ export async function chatCompletion(opts: AIChatOptions): Promise<string> {
   const stream = await (client.chat.completions.create as any)({
     model: NVIDIA_MODEL,
     messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-    temperature: 1,
-    top_p: 0.95,
-    max_tokens: 16384,
-    parallel_tool_calls: true,
-    seed: 42,
+    temperature: opts.temperature ?? 1,
+    top_p: opts.top_p ?? 0.95,
+    max_tokens: opts.max_tokens ?? 16384,
+    seed: opts.seed ?? 42,
     stream: true,
   });
 
@@ -59,11 +86,10 @@ export async function* streamChatCompletion(opts: AIChatOptions): AsyncGenerator
   const stream = await (client.chat.completions.create as any)({
     model: NVIDIA_MODEL,
     messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-    temperature: 1,
-    top_p: 0.95,
-    max_tokens: 16384,
-    parallel_tool_calls: true,
-    seed: 42,
+    temperature: opts.temperature ?? 1,
+    top_p: opts.top_p ?? 0.95,
+    max_tokens: opts.max_tokens ?? 16384,
+    seed: opts.seed ?? 42,
     stream: true,
   });
 

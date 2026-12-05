@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import JSON5 from "json5";
-import { chatCompletion } from "@/lib/ai-client";
+import { chatCompletion, getCachedAnalyze, setCachedAnalyze } from "@/lib/ai-client";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -68,12 +68,24 @@ export async function POST(req: NextRequest) {
       "```",
     ].join("\n");
 
-    let raw = await chatCompletion({
-      messages: [
-        { role: "assistant", content: SYSTEM_PROMPT },
-        { role: "user", content: userContent },
-      ],
-    });
+    // Check cache first — same code + language returns instantly
+    const cached = getCachedAnalyze(body.code, lang);
+    let raw: string;
+    if (cached) {
+      raw = cached;
+    } else {
+      raw = await chatCompletion({
+        messages: [
+          { role: "assistant", content: SYSTEM_PROMPT },
+          { role: "user", content: userContent },
+        ],
+        temperature: 0,        // deterministic output for trace JSON
+        top_p: 1,
+        max_tokens: 2048,      // trace JSON is compact; no need for 16k
+        seed: 42,
+      });
+      setCachedAnalyze(body.code, lang, raw);
+    }
     if (!raw.trim()) {
       return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }
