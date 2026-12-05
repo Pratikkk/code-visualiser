@@ -79,11 +79,15 @@ Use Markdown. Never invent variables or behavior that is not in the provided dat
     const stream = new ReadableStream<string>({
       async start(controller) {
         try {
+          // Use auto-selected model for explanations (prefers speed)
           for await (const chunk of streamChatCompletion({
             messages: [
               { role: "assistant", content: systemPrompt },
               { role: "user", content: userContent },
             ],
+            taskType: "explain",
+            temperature: 0.7,
+            max_tokens: 1024,
           })) {
             controller.enqueue(chunk);
           }

@@ -69,11 +69,15 @@ Never invent behavior that is not in the provided data. If the static estimate m
     const stream = new ReadableStream<string>({
       async start(controller) {
         try {
+          // Use auto-selected model for complexity explanation (prefers speed)
           for await (const chunk of streamChatCompletion({
             messages: [
               { role: "assistant", content: systemPrompt },
               { role: "user", content: userContent },
             ],
+            taskType: "complexity",
+            temperature: 0.5,
+            max_tokens: 1024,
           })) {
             controller.enqueue(chunk);
           }

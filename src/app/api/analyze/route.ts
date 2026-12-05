@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import JSON5 from "json5";
-import { chatCompletionWithRetry, getCachedAnalyze, setCachedAnalyze } from "@/lib/ai-client";
+import { 
+  chatCompletionWithFallback, 
+  getCachedAnalyze, 
+  setCachedAnalyze,
+  estimateCodeTokens,
+  detectCodeComplexity 
+} from "@/lib/ai-client";
 
 export const runtime = "nodejs";
-export const maxDuration = 120; // reduced from 300s
+export const maxDuration = 120;
 
 const LANGUAGES: Record<string, string> = {
   python: "Python",
@@ -111,6 +117,63 @@ export async function POST(req: NextRequest) {
       ],
     };
 
+    // C++ example with multiple functions and STL
+    const exampleCpp = {
+      nodes: [
+        { id: "n1", kind: "start", label: "START", line: 10, col: 0, row: 0, section: "main" },
+        { id: "n2", kind: "process", label: "vector<int> fibs", line: 16, col: 0, row: 1, section: "main" },
+        { id: "n3", kind: "decision", label: "i < 8", line: 17, col: 0, row: 2, section: "main" },
+        { id: "n4", kind: "io", label: "fibs.push_back(fibonacci(i))", line: 18, col: 1, row: 3, section: "main" },
+        { id: "n5", kind: "process", label: "i++", line: 17, col: 0, row: 4, section: "main" },
+        { id: "n6", kind: "io", label: "printVector(fibs)", line: 20, col: 0, row: 5, section: "main" },
+        { id: "n7", kind: "end", label: "END", line: 21, col: 0, row: 6, section: "main" },
+        { id: "n8", kind: "start", label: "call fibonacci(n)", line: 3, col: 0, row: 0, section: "fn:fibonacci" },
+        { id: "n9", kind: "decision", label: "n <= 1", line: 4, col: 0, row: 1, section: "fn:fibonacci" },
+        { id: "n10", kind: "return", label: "return n", line: 5, col: 1, row: 2, section: "fn:fibonacci" },
+        { id: "n11", kind: "process", label: "return fib(n-1)+fib(n-2)", line: 6, col: 1, row: 2, section: "fn:fibonacci" },
+        { id: "n12", kind: "io", label: "call fibonacci(n-1)", line: 6, col: 2, row: 2, section: "fn:fibonacci" },
+        { id: "n13", kind: "io", label: "call fibonacci(n-2)", line: 6, col: 2, row: 3, section: "fn:fibonacci" },
+        { id: "n14", kind: "end", label: "return fibonacci", line: 6, col: 0, row: 3, section: "fn:fibonacci" },
+        { id: "n15", kind: "start", label: "call printVector(v)", line: 10, col: 0, row: 0, section: "fn:printVector" },
+        { id: "n16", kind: "process", label: "for (int x : v)", line: 11, col: 0, row: 1, section: "fn:printVector" },
+        { id: "n17", kind: "io", label: "cout << x", line: 11, col: 1, row: 2, section: "fn:printVector" },
+        { id: "n18", kind: "end", label: "return printVector", line: 12, col: 0, row: 3, section: "fn:printVector" },
+      ],
+      edges: [
+        { id: "e1", from: "n1", to: "n2", kind: "main" },
+        { id: "e2", from: "n2", to: "n3", kind: "main" },
+        { id: "e3", from: "n3", to: "n4", kind: "main", label: "true" },
+        { id: "e4", from: "n3", to: "n6", kind: "false", label: "false" },
+        { id: "e5", from: "n4", to: "n5", kind: "main" },
+        { id: "e6", from: "n5", to: "n3", kind: "loop" },
+        { id: "e7", from: "n3", to: "n6", kind: "main" },
+        { id: "e8", from: "n6", to: "n7", kind: "main" },
+        { id: "e9", from: "n8", to: "n9", kind: "main" },
+        { id: "e10", from: "n9", to: "n10", kind: "main", label: "true" },
+        { id: "e11", from: "n9", to: "n11", kind: "false", label: "false" },
+        { id: "e12", from: "n10", to: "n14", kind: "main" },
+        { id: "e13", from: "n11", to: "n12", kind: "main" },
+        { id: "e14", from: "n12", to: "n8", kind: "main" },
+        { id: "e15", from: "n11", to: "n13", kind: "main" },
+        { id: "e16", from: "n13", to: "n8", kind: "main" },
+        { id: "e17", from: "n15", to: "n16", kind: "main" },
+        { id: "e18", from: "n16", to: "n17", kind: "main", label: "true" },
+        { id: "e19", from: "n16", to: "n18", kind: "false", label: "false" },
+        { id: "e20", from: "n17", to: "n16", kind: "loop" },
+      ],
+      steps: [
+        { nodeId: "n2", desc: "vector<int> fibs", line: 16, vars: [{ name: "fibs", value: "[]", scope: "main" }] },
+        { nodeId: "n3", desc: "i < 8 -> true", line: 17, vars: [{ name: "i", value: "0", scope: "main" }] },
+        { nodeId: "n4", desc: "fibs.push_back(fibonacci(0)) -> 0", line: 18, vars: [{ name: "fibs", value: "[0]", scope: "main" }] },
+        { nodeId: "n5", desc: "i++ -> 1", line: 17, vars: [{ name: "i", value: "1", scope: "main" }] },
+        { nodeId: "n3", desc: "i < 8 -> true", line: 17, vars: [] },
+        { nodeId: "n4", desc: "fibs.push_back(fibonacci(1)) -> 1", line: 18, vars: [{ name: "fibs", value: "[0, 1]", scope: "main" }] },
+        { nodeId: "n3", desc: "i < 8 -> false", line: 17, vars: [{ name: "i", value: "8", scope: "main" }] },
+        { nodeId: "n6", desc: "printVector([0,1,1,2,3,5,8,13])", line: 20, vars: [], output: "0 1 1 2 3 5 8 13" },
+        { nodeId: "n7", desc: "END", line: 21, vars: [] },
+      ],
+    };
+
     const userContent = [
       `Language: ${LANGUAGES[lang]}`,
       "",
@@ -119,6 +182,9 @@ export async function POST(req: NextRequest) {
       "",
       "Example 2 - recursion: def factorial(n): if n<=1: return 1; return n*factorial(n-1); print(factorial(4))",
       JSON.stringify(exampleRecursion),
+      "",
+      "Example 3 - C++ with STL & multiple functions: fibonacci + vector + range-for",
+      JSON.stringify(exampleCpp),
       "",
       "Code to simulate:",
       "```",
@@ -134,21 +200,32 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ trace: JSON.parse(cached) });
     }
 
-    // Non-streaming request (faster) with strong JSON-only instruction
-    // Nemotron doesn't reliably support jsonMode, so we use text mode with strict prompt
+    // Detect complexity for model selection
+    const codeTokens = estimateCodeTokens(body.code);
+    const complexity = detectCodeComplexity(body.code, lang);
+    const needsLargeContext = codeTokens > 15000 || complexity === "large-codebase" || complexity === "complex";
+    const maxTokens = needsLargeContext ? 12288 : 8192;  // More tokens for complex/recursive
+    const timeoutMs = needsLargeContext ? 180_000 : 90_000;
+
+    // Use fallback chain with auto model selection
     let raw: string;
     try {
-      raw = await chatCompletionWithRetry({
+      raw = await chatCompletionWithFallback({
         messages: [
           { role: "assistant", content: SYSTEM_PROMPT },
           { role: "user", content: userContent },
         ],
         temperature: 0,
         top_p: 1,
-        max_tokens: 6144,        // complex traces (recursion) need more tokens
+        max_tokens: maxTokens,
         seed: 42,
-        timeoutMs: 45_000,       // 45s timeout
-      }, 2, 800);                // max 2 retries, 0.8s base delay
+        timeoutMs,
+        taskType: "analyze",
+        codeLength: codeTokens,
+        language: lang,
+        complexity,
+        preferSpeed: !needsLargeContext,
+      }, 1, 1000); // 1 retry per model, 1s base delay
     } catch (err) {
       console.error("analyze AI error:", err);
       return NextResponse.json({ error: "AI request failed or timed out. Please try again." }, { status: 502 });
