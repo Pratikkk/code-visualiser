@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import JSON5 from "json5";
-import { chatCompletion, getCachedAnalyze, setCachedAnalyze } from "@/lib/ai-client";
+import { chatCompletionWithRetry, getCachedAnalyze, setCachedAnalyze } from "@/lib/ai-client";
 
 export const runtime = "nodejs";
-export const maxDuration = 300;
+export const maxDuration = 120; // reduced from 300s
 
 const LANGUAGES: Record<string, string> = {
   python: "Python",
@@ -13,39 +13,7 @@ const LANGUAGES: Record<string, string> = {
   ruby: "Ruby",
 };
 
-const SYSTEM_PROMPT = `You are a deterministic code simulator that converts a program into a machine-readable visualization trace, like a debugger stepping through every statement. You simulate the program EXACTLY — never guess or invent behavior.
-
-Respond with ONLY one valid JSON object (no markdown fences, no commentary) with this exact shape:
-{
-  "nodes": [{"id":"n1","kind":"start","label":"START","line":1,"col":0,"row":0,"section":"main"}],
-  "edges": [{"id":"e1","from":"n1","to":"n2","kind":"main"}],
-  "steps": [{"nodeId":"n2","desc":"sum = 0","line":2,"vars":[{"name":"sum","value":"0","scope":"global"}],"output":"5"}]
-}
-
-NODE RULES:
-- kind is one of: start, end, process, decision, io, return, break, continue, join.
-- Layout grid: col 0 is the main vertical column; loop bodies and if branches go at col+1; nested structures at col+2; row increments by 1 per level.
-- The main section "main" has a "start" node (label START) and an "end" node (label END).
-- For a for loop: one process node for the init, one decision node for the condition, one process node for the update, plus body nodes. Back edges from body/update to the condition use kind "loop".
-- decision nodes get two outgoing edges: kind "main" with label "true", and kind "false" with label "false".
-- print / cout / printf statements become "io" nodes.
-- return / break / continue statements get their own node kinds.
-- If the program defines functions: each function gets its own section "fn:<name>" containing its own start node (label "call <name>(params)") and end node (label "return <name>"), with the function body inside. In "main", add one process node labeled "define <name>" when the definition appears, and an io/process node "call <name>(args)" at each call site.
-- Keep labels short: the actual code text of that statement (max ~30 chars).
-
-EDGE RULES:
-- kind is one of: main, false, loop, break.
-- Every edge must connect two existing node ids.
-- Edges out of a decision use label "true" / "false".
-
-STEPS RULES:
-- Simulate execution in order. Each step references a node and describes what happens: e.g. "sum = sum + 2 -> 5" or "i < 3 -> true".
-- "vars" lists ONLY the variables whose value CHANGED at this step (a variable that was just assigned or modified). Numbers as plain digits, strings quoted, arrays like [5, 1, 4], booleans true/false. scope is "global" or the function name. On the first step inside a function body, include its parameters. To remove a variable whose scope has ended, include it with value "__del__". If nothing changed, use [].
-- "output" (string) appears ONLY on the step that prints, containing exactly the printed line.
-- Include one step per statement execution, including each condition check of every loop iteration.
-- HARD LIMIT: max 60 steps. If the program needs more, stop at 60, and append one final step at the END node whose desc starts with "(trace truncated at 60 steps; program continues)".
-- Output the JSON compactly, with no extra whitespace.
-- If the code has a syntax error you cannot simulate, respond with: {"nodes":[],"edges":[],"steps":[],"error":{"message":"<brief error>","line":N}}`;
+const SYSTEM_PROMPT = `You are a JSON API. Output only valid JSON. No text. No markdown. No explanations.`;
 
 export async function POST(req: NextRequest) {
   try {
@@ -58,14 +26,106 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unsupported language" }, { status: 400 });
     }
 
+    // Few-shot examples to force JSON-only output
+    const exampleLoop = {
+      nodes: [
+        { id: "n1", kind: "start", label: "START", line: 1, col: 0, row: 0, section: "main" },
+        { id: "n2", kind: "process", label: "let i = 1", line: 1, col: 0, row: 1, section: "main" },
+        { id: "n3", kind: "decision", label: "i <= 3", line: 1, col: 0, row: 2, section: "main" },
+        { id: "n4", kind: "io", label: "console.log(i)", line: 2, col: 1, row: 3, section: "main" },
+        { id: "n5", kind: "process", label: "i++", line: 1, col: 0, row: 4, section: "main" },
+        { id: "n6", kind: "end", label: "END", line: 1, col: 0, row: 5, section: "main" },
+      ],
+      edges: [
+        { id: "e1", from: "n1", to: "n2", kind: "main" },
+        { id: "e2", from: "n2", to: "n3", kind: "main" },
+        { id: "e3", from: "n3", to: "n4", kind: "main", label: "true" },
+        { id: "e4", from: "n3", to: "n6", kind: "false", label: "false" },
+        { id: "e5", from: "n4", to: "n5", kind: "main" },
+        { id: "e6", from: "n5", to: "n3", kind: "loop" },
+      ],
+      steps: [
+        { nodeId: "n2", desc: "let i = 1", line: 1, vars: [{ name: "i", value: "1", scope: "global" }] },
+        { nodeId: "n3", desc: "i <= 3 -> true", line: 1, vars: [] },
+        { nodeId: "n4", desc: "console.log(i) -> 1", line: 2, vars: [], output: "1" },
+        { nodeId: "n5", desc: "i++ -> 2", line: 1, vars: [{ name: "i", value: "2", scope: "global" }] },
+        { nodeId: "n3", desc: "i <= 3 -> true", line: 1, vars: [] },
+        { nodeId: "n4", desc: "console.log(i) -> 2", line: 2, vars: [], output: "2" },
+        { nodeId: "n5", desc: "i++ -> 3", line: 1, vars: [{ name: "i", value: "3", scope: "global" }] },
+        { nodeId: "n3", desc: "i <= 3 -> true", line: 1, vars: [] },
+        { nodeId: "n4", desc: "console.log(i) -> 3", line: 2, vars: [], output: "3" },
+        { nodeId: "n5", desc: "i++ -> 4", line: 1, vars: [{ name: "i", value: "4", scope: "global" }] },
+        { nodeId: "n3", desc: "i <= 3 -> false", line: 1, vars: [] },
+        { nodeId: "n6", desc: "END", line: 1, vars: [] },
+      ],
+    };
+
+    const exampleRecursion = {
+      nodes: [
+        { id: "n1", kind: "start", label: "START", line: 1, col: 0, row: 0, section: "main" },
+        { id: "n2", kind: "process", label: "define factorial", line: 1, col: 0, row: 1, section: "main" },
+        { id: "n3", kind: "io", label: "call factorial(4)", line: 4, col: 0, row: 2, section: "main" },
+        { id: "n4", kind: "end", label: "END", line: 4, col: 0, row: 3, section: "main" },
+        { id: "n5", kind: "start", label: "call factorial(n)", line: 1, col: 0, row: 0, section: "fn:factorial" },
+        { id: "n6", kind: "decision", label: "n <= 1", line: 2, col: 0, row: 1, section: "fn:factorial" },
+        { id: "n7", kind: "return", label: "return 1", line: 3, col: 1, row: 2, section: "fn:factorial" },
+        { id: "n8", kind: "process", label: "return n * factorial(n-1)", line: 4, col: 1, row: 2, section: "fn:factorial" },
+        { id: "n9", kind: "io", label: "call factorial(n-1)", line: 4, col: 2, row: 2, section: "fn:factorial" },
+        { id: "n10", kind: "end", label: "return factorial", line: 4, col: 0, row: 3, section: "fn:factorial" },
+      ],
+      edges: [
+        { id: "e1", from: "n1", to: "n2", kind: "main" },
+        { id: "e2", from: "n2", to: "n3", kind: "main" },
+        { id: "e3", from: "n3", to: "n4", kind: "main" },
+        { id: "e4", from: "n5", to: "n6", kind: "main" },
+        { id: "e5", from: "n6", to: "n7", kind: "main", label: "true" },
+        { id: "e6", from: "n6", to: "n8", kind: "false", label: "false" },
+        { id: "e7", from: "n7", to: "n10", kind: "main" },
+        { id: "e8", from: "n8", to: "n9", kind: "main" },
+        { id: "e9", from: "n9", to: "n5", kind: "main" },
+      ],
+      steps: [
+        { nodeId: "n2", desc: "define factorial", line: 1, vars: [] },
+        { nodeId: "n3", desc: "call factorial(4)", line: 4, vars: [] },
+        { nodeId: "n5", desc: "enter factorial(4)", line: 1, vars: [{ name: "n", value: "4", scope: "fn:factorial" }] },
+        { nodeId: "n6", desc: "n <= 1 -> false", line: 2, vars: [] },
+        { nodeId: "n8", desc: "return 4 * factorial(3)", line: 4, vars: [] },
+        { nodeId: "n9", desc: "call factorial(3)", line: 4, vars: [] },
+        { nodeId: "n5", desc: "enter factorial(3)", line: 1, vars: [{ name: "n", value: "3", scope: "fn:factorial" }] },
+        { nodeId: "n6", desc: "n <= 1 -> false", line: 2, vars: [] },
+        { nodeId: "n8", desc: "return 3 * factorial(2)", line: 4, vars: [] },
+        { nodeId: "n9", desc: "call factorial(2)", line: 4, vars: [] },
+        { nodeId: "n5", desc: "enter factorial(2)", line: 1, vars: [{ name: "n", value: "2", scope: "fn:factorial" }] },
+        { nodeId: "n6", desc: "n <= 1 -> false", line: 2, vars: [] },
+        { nodeId: "n8", desc: "return 2 * factorial(1)", line: 4, vars: [] },
+        { nodeId: "n9", desc: "call factorial(1)", line: 4, vars: [] },
+        { nodeId: "n5", desc: "enter factorial(1)", line: 1, vars: [{ name: "n", value: "1", scope: "fn:factorial" }] },
+        { nodeId: "n6", desc: "n <= 1 -> true", line: 2, vars: [] },
+        { nodeId: "n7", desc: "return 1", line: 3, vars: [] },
+        { nodeId: "n10", desc: "exit factorial -> 1", line: 4, vars: [] },
+        { nodeId: "n10", desc: "exit factorial -> 2", line: 4, vars: [] },
+        { nodeId: "n10", desc: "exit factorial -> 6", line: 4, vars: [] },
+        { nodeId: "n10", desc: "exit factorial -> 24", line: 4, vars: [] },
+        { nodeId: "n3", desc: "print(24) -> 24", line: 4, vars: [], output: "24" },
+        { nodeId: "n4", desc: "END", line: 4, vars: [] },
+      ],
+    };
+
     const userContent = [
       `Language: ${LANGUAGES[lang]}`,
       "",
-      "Produce the visualization trace JSON for this program. Simulate it exactly.",
+      "Example 1 - loop: for (let i=1;i<=3;i++) console.log(i)",
+      JSON.stringify(exampleLoop),
       "",
+      "Example 2 - recursion: def factorial(n): if n<=1: return 1; return n*factorial(n-1); print(factorial(4))",
+      JSON.stringify(exampleRecursion),
+      "",
+      "Code to simulate:",
       "```",
       body.code,
       "```",
+      "",
+      "OUTPUT ONLY A VALID JSON OBJECT. NO TEXT. NO MARKDOWN. NO EXPLANATIONS.",
     ].join("\n");
 
     // Check cache first — same code + language returns instantly
@@ -74,96 +134,48 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ trace: JSON.parse(cached) });
     }
 
-    // Retry up to 3 times on empty/bad/incomplete NVIDIA responses
-    let lastErr: unknown = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const raw = await chatCompletion({
-          messages: [
-            { role: "assistant", content: SYSTEM_PROMPT },
-            { role: "user", content: userContent },
-          ],
-          temperature: 0.2,      // slight creativity for complex code
-          top_p: 0.9,
-          max_tokens: 8192,      // complex traces need more tokens
-          seed: 42,
-        });
-        if (!raw.trim()) {
-          lastErr = new Error("Empty response from AI");
-          continue;
-        }
-
-        // strip markdown fences
-        let cleaned = raw.replace(/```json/gi, "```").trim();
-        cleaned = cleaned.replace(/```/g, "").trim();
-
-        // Find JSON objects that look like a trace (has nodes/edges/steps),
-        // preferring the outermost/most complete match
-        let jsonText = "";
-        let bestScore = -1;
-        for (let i = 0; i < cleaned.length; i++) {
-          if (cleaned[i] !== "{") continue;
-          let depth = 0;
-          let inStr = false;
-          let esc = false;
-          for (let j = i; j < cleaned.length; j++) {
-            const ch = cleaned[j];
-            if (inStr) {
-              if (esc) esc = false;
-              else if (ch === "\\") esc = true;
-              else if (ch === '"') inStr = false;
-              continue;
-            }
-            if (ch === '"') { inStr = true; continue; }
-            if (ch === "{") depth++;
-            else if (ch === "}") {
-              depth--;
-              if (depth === 0) {
-                const candidate = cleaned.slice(i, j + 1);
-                try {
-                  JSON.parse(candidate);
-              let score = 0;
-              if (candidate.includes('"nodes"')) score += 20;
-              if (candidate.includes('"edges"')) score += 10;
-              if (candidate.includes('"steps"')) score += 10;
-              if (candidate.length > jsonText.length) score += 5;
-                  if (score > bestScore) {
-                    bestScore = score;
-                    jsonText = candidate;
-                  }
-                } catch {
-                  // not valid JSON, keep searching
-                }
-              }
-            }
-          }
-        }
-
-        if (!jsonText) {
-          lastErr = new Error("No JSON found in response");
-          continue;
-        }
-
-        const trace = parseTraceJson(jsonText);
-        if (!trace || typeof trace !== "object" || Array.isArray(trace)) {
-          lastErr = new Error("Parsed result is not a trace object");
-          continue;
-        }
-        const traceObj = trace as Record<string, unknown>;
-        if (!traceObj.nodes) {
-          lastErr = new Error(`Incomplete trace structure: missing nodes key, keys=${Object.keys(traceObj).join(",")}`);
-          continue;
-        }
-
-        setCachedAnalyze(body.code, lang, jsonText);
-        return NextResponse.json({ trace });
-      } catch (err) {
-        lastErr = err;
-      }
+    // Non-streaming request (faster) with strong JSON-only instruction
+    // Nemotron doesn't reliably support jsonMode, so we use text mode with strict prompt
+    let raw: string;
+    try {
+      raw = await chatCompletionWithRetry({
+        messages: [
+          { role: "assistant", content: SYSTEM_PROMPT },
+          { role: "user", content: userContent },
+        ],
+        temperature: 0,
+        top_p: 1,
+        max_tokens: 6144,        // complex traces (recursion) need more tokens
+        seed: 42,
+        timeoutMs: 45_000,       // 45s timeout
+      }, 2, 800);                // max 2 retries, 0.8s base delay
+    } catch (err) {
+      console.error("analyze AI error:", err);
+      return NextResponse.json({ error: "AI request failed or timed out. Please try again." }, { status: 502 });
     }
 
-    console.error("analyze failed after retries:", lastErr);
-    return NextResponse.json({ error: "AI returned malformed JSON. Please try again." }, { status: 502 });
+    if (!raw.trim()) {
+      return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
+    }
+
+    // Extract JSON from response (model may include explanation despite prompt)
+    let jsonText = raw.trim();
+    jsonText = jsonText.replace(/```json/gi, "").replace(/```/g, "").trim();
+
+    // Find the first valid JSON object with nodes/edges/steps
+    const trace = parseTraceJson(jsonText);
+    if (!trace || typeof trace !== "object" || Array.isArray(trace)) {
+      console.error("analyze parse failed. raw:", raw.slice(0, 500));
+      return NextResponse.json({ error: "AI returned malformed JSON. Please try again." }, { status: 502 });
+    }
+    const traceObj = trace as Record<string, unknown>;
+    if (!traceObj.nodes) {
+      console.error("analyze incomplete trace. keys:", Object.keys(traceObj));
+      return NextResponse.json({ error: "AI returned incomplete trace. Please try again." }, { status: 502 });
+    }
+
+    setCachedAnalyze(body.code, lang, jsonText);
+    return NextResponse.json({ trace });
   } catch (err) {
     console.error("analyze error:", err);
     return NextResponse.json({ error: "Failed to analyze the code. Please try again." }, { status: 500 });

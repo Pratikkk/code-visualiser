@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// AI client: NVIDIA Nemotron via OpenAI SDK (streaming enabled)
+// AI client: NVIDIA Nemotron via OpenAI SDK
 // ---------------------------------------------------------------------------
 
 import OpenAI from "openai";
@@ -15,6 +15,8 @@ export interface AIChatOptions {
   top_p?: number;
   max_tokens?: number;
   seed?: number;
+  jsonMode?: boolean;        // request structured JSON output
+  timeoutMs?: number;        // request timeout
 }
 
 const NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
@@ -22,6 +24,7 @@ const NVIDIA_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
 const client = new OpenAI({
   baseURL: "https://integrate.api.nvidia.com/v1",
   apiKey: process.env.NVIDIA_API_KEY,
+  timeout: 60_000, // default 60s timeout
 });
 
 // ---------------------------------------------------------------------------
@@ -48,39 +51,45 @@ export function setCachedAnalyze(code: string, language: string, trace: string):
   ANALYZE_CACHE.set(key, trace);
 }
 
-/** Send a non-streaming chat-completion request to NVIDIA Nemotron (for JSON outputs). */
+/** Send a chat-completion request to NVIDIA Nemotron. */
 export async function chatCompletion(opts: AIChatOptions): Promise<string> {
   if (!process.env.NVIDIA_API_KEY) {
     throw new Error("NVIDIA_API_KEY is not configured on the server");
   }
 
-  const stream = await (client.chat.completions.create as any)({
-    model: NVIDIA_MODEL,
-    messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-    temperature: opts.temperature ?? 1,
-    top_p: opts.top_p ?? 0.95,
-    max_tokens: opts.max_tokens ?? 16384,
-    seed: opts.seed ?? 42,
-    stream: true,
-  });
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-  let content = "";
-  let reasoning = "";
-  for await (const chunk of stream) {
-    const choice = chunk.choices[0];
-    if (!choice) continue;
-    const delta = choice.delta;
-    if (delta.content) {
-      content += delta.content;
+  try {
+    const completion = await client.chat.completions.create({
+      model: NVIDIA_MODEL,
+      messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+      temperature: opts.temperature ?? 0,        // deterministic for JSON
+      top_p: opts.top_p ?? 1,
+      max_tokens: opts.max_tokens ?? 4096,       // reduced from 16384
+      seed: opts.seed ?? 42,
+      response_format: opts.jsonMode ? { type: "json_object" } : undefined,
+      stream: false,                             // non-streaming is faster for JSON
+    }, { signal: controller.signal });
+
+    clearTimeout(timeoutId);
+
+    const choice = completion.choices[0];
+    if (!choice?.message?.content) {
+      // Nemotron sometimes puts answer in reasoning_content
+      const reasoning = (choice?.message as unknown as { reasoning_content?: string })?.reasoning_content;
+      if (reasoning?.trim()) return reasoning.trim();
+      throw new Error("Empty response from AI");
     }
-    const r = (delta as unknown as { reasoning_content?: string }).reasoning_content;
-    if (r) {
-      reasoning += r;
+    return choice.message.content.trim();
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(`AI request timed out after ${timeoutMs}ms`);
     }
+    throw err;
   }
-
-  // Nemotron may put the answer in reasoning_content when content is empty
-  return content.trim() ? content : reasoning.trim();
 }
 
 /** Send a streaming chat-completion request to NVIDIA Nemotron, yielding text chunks. */
@@ -89,7 +98,7 @@ export async function* streamChatCompletion(opts: AIChatOptions): AsyncGenerator
     throw new Error("NVIDIA_API_KEY is not configured on the server");
   }
 
-  const stream = await (client.chat.completions.create as any)({
+  const stream = await client.chat.completions.create({
     model: NVIDIA_MODEL,
     messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
     temperature: opts.temperature ?? 1,
@@ -112,4 +121,25 @@ export async function* streamChatCompletion(opts: AIChatOptions): AsyncGenerator
       }
     }
   }
+}
+
+/** Retry a chat completion with exponential backoff. */
+export async function chatCompletionWithRetry(
+  opts: AIChatOptions,
+  maxRetries = 2,
+  baseDelayMs = 1000
+): Promise<string> {
+  let lastErr: Error | null = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await chatCompletion(opts);
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+      if (attempt < maxRetries) {
+        const delay = baseDelayMs * Math.pow(2, attempt);
+        await new Promise((r) => setTimeout(r, delay));
+      }
+    }
+  }
+  throw lastErr!;
 }
