@@ -37,6 +37,34 @@ const REFERENCE_LABELS: Record<string, string> = {
 const MAX_N = 50; // chart / slider domain
 const Y_MAX_LOG = 9; // 10^9 ops cap on the y axis
 
+// ---------------------------------------------------------------------------
+// Precompute all reference curve polylines once at module load.
+// Each curve maps v=1..MAX_N to points on a 300x130 log-scale chart.
+// This avoids regenerating 100 points per class on every `cls` change.
+// ---------------------------------------------------------------------------
+const PRECOMPUTED_CURVES: Record<string, { cls: string; points: string }> = (() => {
+  const W = 300;
+  const H = 130;
+  const padX = 6;
+  const padY = 8;
+  const x = (v: number) => padX + (v / MAX_N) * (W - 2 * padX);
+  const y = (ops: number) => {
+    const log = Math.min(Math.log10(Math.max(ops, 1)), Y_MAX_LOG);
+    return padY + (1 - log / Y_MAX_LOG) * (H - 2 * padY);
+  };
+  const result: Record<string, { cls: string; points: string }> = {};
+  for (const c of REFERENCE_CLASSES) {
+    const pts: string[] = [];
+    for (let v = 1; v <= MAX_N; v += 1) {
+      const ops = opsForClass(c, v);
+      if (Math.log10(ops) > Y_MAX_LOG) break;
+      pts.push(`${x(v).toFixed(1)},${y(ops).toFixed(1)}`);
+    }
+    result[c] = { cls: c, points: pts.join(" ") };
+  }
+  return result;
+})();
+
 interface Props {
   code: string;
   language: string;
@@ -73,26 +101,10 @@ export function ComplexityPanel({ code, language, report }: Props) {
   );
 
   // polyline points for each reference curve (linear x, log y)
-  const curves = useMemo(() => {
-    const W = 300;
-    const H = 130;
-    const padX = 6;
-    const padY = 8;
-    const x = (v: number) => padX + (v / MAX_N) * (W - 2 * padX);
-    const y = (ops: number) => {
-      const log = Math.min(Math.log10(Math.max(ops, 1)), Y_MAX_LOG);
-      return padY + (1 - log / Y_MAX_LOG) * (H - 2 * padY);
-    };
-    return REFERENCE_CLASSES.map((c) => {
-      const pts: string[] = [];
-      for (let v = 1; v <= MAX_N; v += 1) {
-        const ops = opsForClass(c, v);
-        if (Math.log10(ops) > Y_MAX_LOG) break; // curve leaves the chart
-        pts.push(`${x(v).toFixed(1)},${y(ops).toFixed(1)}`);
-      }
-      return { cls: c, points: pts.join(" "), active: cls === c };
-    });
-  }, [cls]);
+  const curves = useMemo(
+    () => Object.values(PRECOMPUTED_CURVES).map((c) => ({ ...c, active: c.cls === cls })),
+    [cls]
+  );
 
   const explainWithAi = useCallback(async () => {
     if (abortRef.current) abortRef.current.abort();
