@@ -70,61 +70,100 @@ export async function POST(req: NextRequest) {
 
     // Check cache first — same code + language returns instantly
     const cached = getCachedAnalyze(body.code, lang);
-    let raw: string = "";
     if (cached) {
-      raw = cached;
-    } else {
-      // Retry up to 2 times on empty/failed NVIDIA responses
-      let lastErr: unknown = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          raw = await chatCompletion({
-            messages: [
-              { role: "assistant", content: SYSTEM_PROMPT },
-              { role: "user", content: userContent },
-            ],
-            temperature: 0,        // deterministic output for trace JSON
-            top_p: 1,
-            max_tokens: 2048,      // trace JSON is compact; no need for 16k
-            seed: 42,
-          });
-          if (raw.trim()) break;
+      return NextResponse.json({ trace: JSON.parse(cached) });
+    }
+
+    // Retry up to 3 times on empty/bad/incomplete NVIDIA responses
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const raw = await chatCompletion({
+          messages: [
+            { role: "assistant", content: SYSTEM_PROMPT },
+            { role: "user", content: userContent },
+          ],
+          temperature: 0.2,      // slight creativity for complex code
+          top_p: 0.9,
+          max_tokens: 8192,      // complex traces need more tokens
+          seed: 42,
+        });
+        if (!raw.trim()) {
           lastErr = new Error("Empty response from AI");
-        } catch (err) {
-          lastErr = err;
+          continue;
         }
+
+        // strip markdown fences
+        let cleaned = raw.replace(/```json/gi, "```").trim();
+        cleaned = cleaned.replace(/```/g, "").trim();
+
+        // Find JSON objects that look like a trace (has nodes/edges/steps),
+        // preferring the outermost/most complete match
+        let jsonText = "";
+        let bestScore = -1;
+        for (let i = 0; i < cleaned.length; i++) {
+          if (cleaned[i] !== "{") continue;
+          let depth = 0;
+          let inStr = false;
+          let esc = false;
+          for (let j = i; j < cleaned.length; j++) {
+            const ch = cleaned[j];
+            if (inStr) {
+              if (esc) esc = false;
+              else if (ch === "\\") esc = true;
+              else if (ch === '"') inStr = false;
+              continue;
+            }
+            if (ch === '"') { inStr = true; continue; }
+            if (ch === "{") depth++;
+            else if (ch === "}") {
+              depth--;
+              if (depth === 0) {
+                const candidate = cleaned.slice(i, j + 1);
+                try {
+                  JSON.parse(candidate);
+              let score = 0;
+              if (candidate.includes('"nodes"')) score += 20;
+              if (candidate.includes('"edges"')) score += 10;
+              if (candidate.includes('"steps"')) score += 10;
+              if (candidate.length > jsonText.length) score += 5;
+                  if (score > bestScore) {
+                    bestScore = score;
+                    jsonText = candidate;
+                  }
+                } catch {
+                  // not valid JSON, keep searching
+                }
+              }
+            }
+          }
+        }
+
+        if (!jsonText) {
+          lastErr = new Error("No JSON found in response");
+          continue;
+        }
+
+        const trace = parseTraceJson(jsonText);
+        if (!trace || typeof trace !== "object" || Array.isArray(trace)) {
+          lastErr = new Error("Parsed result is not a trace object");
+          continue;
+        }
+        const traceObj = trace as Record<string, unknown>;
+        if (!traceObj.nodes) {
+          lastErr = new Error(`Incomplete trace structure: missing nodes key, keys=${Object.keys(traceObj).join(",")}`);
+          continue;
+        }
+
+        setCachedAnalyze(body.code, lang, jsonText);
+        return NextResponse.json({ trace });
+      } catch (err) {
+        lastErr = err;
       }
-      if (!raw || !raw.trim()) {
-        console.error("analyze empty after retries:", lastErr);
-        return NextResponse.json({ error: "Empty response from AI. Please try again." }, { status: 502 });
-      }
-      setCachedAnalyze(body.code, lang, raw);
-    }
-    if (!raw.trim()) {
-      return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }
 
-    // strip markdown fences if present, then extract the outermost JSON object
-    raw = raw.replace(/```json/gi, "```").trim();
-    const start = raw.indexOf("{");
-    const end = raw.lastIndexOf("}");
-    if (start < 0 || end <= start) {
-      return NextResponse.json({ error: "AI returned an unparseable response" }, { status: 502 });
-    }
-    let jsonText = raw.slice(start, end + 1);
-
-    const trace = parseTraceJson(jsonText);
-    if (!trace) {
-      console.error(
-        "analyze parse failed. head:",
-        raw.slice(0, 300),
-        "| tail:",
-        raw.slice(-300),
-      );
-      return NextResponse.json({ error: "AI returned malformed JSON. Please try again." }, { status: 502 });
-    }
-
-    return NextResponse.json({ trace });
+    console.error("analyze failed after retries:", lastErr);
+    return NextResponse.json({ error: "AI returned malformed JSON. Please try again." }, { status: 502 });
   } catch (err) {
     console.error("analyze error:", err);
     return NextResponse.json({ error: "Failed to analyze the code. Please try again." }, { status: 500 });

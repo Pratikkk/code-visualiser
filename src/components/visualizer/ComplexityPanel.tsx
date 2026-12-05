@@ -368,7 +368,7 @@ export function ComplexityPanel({ code, language, report }: Props) {
         </SecondaryButton>
         {explainError && <AlertBanner variant="error" message={explainError} />}
         {explanation && (
-          <div className="prose prose-xs mt-3 max-w-none rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-700 [&_li]:my-0 [&_p]:my-1 [&_strong]:text-zinc-800">
+          <div className="max-h-[160px] overflow-y-auto prose prose-xs mt-3 max-w-none rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-700 [&_li]:my-0 [&_p]:my-1 [&_strong]:text-zinc-800 fc-scroll">
             <ReactMarkdown>{explanation}</ReactMarkdown>
           </div>
         )}
