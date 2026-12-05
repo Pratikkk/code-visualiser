@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { SecondaryButton } from "@/components/ui/secondary-button";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import { Sparkles, GraduationCap, Loader2, AlertCircle, Footprints, BookOpen } from "lucide-react";
+import { Sparkles, GraduationCap, Loader2, Footprints, BookOpen } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 
 interface VarSnapshot {
@@ -74,12 +75,7 @@ export function AiTutorPanel({ code, language = "javascript", stepDesc, stepInde
         </SecondaryButton>
       </div>
 
-      {error && (
-        <div className="flex items-start gap-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm p-3">
-          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <AlertBanner variant="error" message={error} />}
 
       {(overview || stepExplain) && (
         <Card className="flex min-h-0 flex-1 flex-col border-zinc-200">

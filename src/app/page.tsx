@@ -41,6 +41,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { SecondaryButton } from "@/components/ui/secondary-button";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -60,7 +61,6 @@ import {
   Workflow,
   Sparkles,
   MousePointerClick,
-  AlertTriangle,
   AudioLines,
   Code2,
   Loader2,
@@ -870,20 +870,14 @@ export default function Home() {
               </div>
 
               {result?.parseError && (
-                <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>
-                    <strong>Line {result.parseError.line}:</strong> {result.parseError.message}
-                  </span>
-                </div>
+                <AlertBanner
+                  variant="error"
+                  title={`Line ${result.parseError.line}`}
+                  message={result.parseError.message}
+                />
               )}
 
-              {analyzeError && (
-                <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-700">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{analyzeError}</span>
-                </div>
-              )}
+              {analyzeError && <AlertBanner variant="warning" message={analyzeError} />}
 
               <PrimaryButton
                 onClick={runVisualize}

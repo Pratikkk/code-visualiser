@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { SecondaryButton } from "@/components/ui/secondary-button";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   ClipboardCheck,
   Loader2,
-  AlertCircle,
   CheckCircle2,
   XCircle,
   RotateCcw,
@@ -96,12 +96,7 @@ export function QuizPanel({ code, language, output, onComplete }: Props) {
         )}
       </div>
 
-      {error && (
-        <div className="flex items-start gap-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm p-3">
-          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
+      {error && <AlertBanner variant="error" message={error} />}
 
       {questions && (
         <ScrollArea className="min-h-0 flex-1 rounded-lg border border-zinc-200">
