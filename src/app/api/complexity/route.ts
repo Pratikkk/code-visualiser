@@ -1,5 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
-import { chatCompletion } from "@/lib/ai-client";
+import { NextRequest } from "next/server";
+import { streamChatCompletion } from "@/lib/ai-client";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as ComplexityBody;
     if (!body?.code || typeof body.code !== "string") {
-      return NextResponse.json({ error: "Missing code" }, { status: 400 });
+      return new Response(JSON.stringify({ error: "Missing code" }), { status: 400 });
     }
     const lang = LANGUAGES[body.language ?? "javascript"] ?? "JavaScript";
 
@@ -65,19 +65,52 @@ Never invent behavior that is not in the provided data. If the static estimate m
       .filter(Boolean)
       .join("\n");
 
-    const explanation = await chatCompletion({
-      messages: [
-        { role: "assistant", content: systemPrompt },
-        { role: "user", content: userContent },
-      ],
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<string>({
+      async start(controller) {
+        try {
+          for await (const chunk of streamChatCompletion({
+            messages: [
+              { role: "assistant", content: systemPrompt },
+              { role: "user", content: userContent },
+            ],
+          })) {
+            controller.enqueue(chunk);
+          }
+          controller.close();
+        } catch (err) {
+          controller.error(err);
+        }
+      },
     });
 
-    if (!explanation || !explanation.trim()) {
-      return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
-    }
-    return NextResponse.json({ explanation });
+    const textStream = new ReadableStream({
+      async start(controller) {
+        const reader = stream.getReader();
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            controller.enqueue(encoder.encode(value));
+          }
+          controller.close();
+        } catch (err) {
+          controller.error(err);
+        }
+      },
+    });
+
+    return new Response(textStream, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   } catch (err) {
     console.error("complexity explain error:", err);
-    return NextResponse.json({ error: "Failed to generate explanation. Please try again." }, { status: 500 });
+    return new Response(JSON.stringify({ error: "Failed to generate explanation. Please try again." }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
   }
 }

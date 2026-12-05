@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { SecondaryButton } from "@/components/ui/secondary-button";
+import { AlertBanner } from "@/components/ui/alert-banner";
 import { Slider } from "@/components/ui/slider";
 import { Loader2, Sparkles, Gauge, FlaskConical } from "lucide-react";
 import {
@@ -47,6 +48,17 @@ export function ComplexityPanel({ code, language, report }: Props) {
   const [explanation, setExplanation] = useState("");
   const [explaining, setExplaining] = useState(false);
   const [explainError, setExplainError] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (abortRef.current) abortRef.current.abort();
+    };
+  }, []);
 
   const cls = complexityKey(report.estimate);
 
@@ -82,10 +94,15 @@ export function ComplexityPanel({ code, language, report }: Props) {
     });
   }, [cls]);
 
-  const explainWithAi = async () => {
+  const explainWithAi = useCallback(async () => {
+    if (abortRef.current) abortRef.current.abort();
+    const abortController = new AbortController();
+    abortRef.current = abortController;
+
     setExplaining(true);
     setExplainError("");
     setExplanation("");
+
     try {
       const res = await fetch("/api/complexity", {
         method: "POST",
@@ -99,16 +116,43 @@ export function ComplexityPanel({ code, language, report }: Props) {
           maxLoopDepth: report.maxLoopDepth,
           measured: report.measured,
         }),
+        signal: abortController.signal,
       });
-      const data = (await res.json()) as { explanation?: string; error?: string };
-      if (!res.ok || !data.explanation) throw new Error(data.error ?? "Failed");
-      setExplanation(data.explanation);
+
+      if (!res.ok || !res.body) {
+        const errData = await res.json().catch(() => ({ error: "Failed" }));
+        throw new Error(errData.error ?? "Failed");
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        if (abortController.signal.aborted) {
+          reader.releaseLock();
+          return;
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        if (mountedRef.current) {
+          setExplanation((prev) => prev + buffer);
+          buffer = "";
+        }
+      }
+      reader.releaseLock();
     } catch (e) {
-      setExplainError(e instanceof Error ? e.message : "Failed to generate explanation.");
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      if (mountedRef.current) {
+        setExplainError(e instanceof Error ? e.message : "Failed to generate explanation.");
+      }
     } finally {
-      setExplaining(false);
+      if (mountedRef.current) {
+        setExplaining(false);
+      }
     }
-  };
+  }, [code, language, report]);
 
   return (
     <div className="max-h-[300px] min-h-[200px] w-full overflow-y-auto rounded-lg border border-zinc-200 p-4 xl:max-h-none xl:h-full fc-scroll">
@@ -310,7 +354,7 @@ export function ComplexityPanel({ code, language, report }: Props) {
           {explaining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
           {explaining ? "Thinking..." : "Explain this complexity with AI"}
         </SecondaryButton>
-        {explainError && <p className="mt-2 text-xs text-red-600">{explainError}</p>}
+        {explainError && <AlertBanner variant="error" message={explainError} />}
         {explanation && (
           <div className="prose prose-xs mt-3 max-w-none rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-700 [&_li]:my-0 [&_p]:my-1 [&_strong]:text-zinc-800">
             <ReactMarkdown>{explanation}</ReactMarkdown>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { SecondaryButton } from "@/components/ui/secondary-button";
 import { AlertBanner } from "@/components/ui/alert-banner";
@@ -33,31 +33,63 @@ export function AiTutorPanel({ code, language = "javascript", stepDesc, stepInde
   const [stepExplain, setStepExplain] = useState<string>("");
   const [loading, setLoading] = useState<"overview" | "step" | null>(null);
   const [error, setError] = useState<string>("");
+  const abortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
 
-  const ask = async (mode: "overview" | "step") => {
+  const ask = useCallback(async (mode: "overview" | "step") => {
+    // Cancel any in-flight request
+    if (abortRef.current) abortRef.current.abort();
+    const abortController = new AbortController();
+    abortRef.current = abortController;
+
     setLoading(mode);
     setError("");
+    if (mode === "overview") setOverview("");
+    else setStepExplain("");
+
     try {
       const res = await fetch("/api/explain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode, code, language, stepDesc, stepIndex, totalSteps, nodeKind, nodeLabel, vars, output }),
+        signal: abortController.signal,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Request failed");
-      if (mode === "overview") {
-        setOverview(data.explanation);
-        setStepExplain("");
-      } else {
-        setStepExplain(data.explanation);
-        setOverview("");
+
+      if (!res.ok || !res.body) {
+        const errData = await res.json().catch(() => ({ error: "Request failed" }));
+        throw new Error(errData.error || "Request failed");
       }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        if (abortController.signal.aborted) {
+          reader.releaseLock();
+          return;
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        if (mountedRef.current) {
+          if (mode === "overview") setOverview((prev) => prev + buffer);
+          else setStepExplain((prev) => prev + buffer);
+          buffer = "";
+        }
+      }
+      reader.releaseLock();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong");
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      if (mountedRef.current) {
+        setError(e instanceof Error ? e.message : "Something went wrong");
+      }
     } finally {
-      setLoading(null);
+      if (mountedRef.current) {
+        setLoading(null);
+      }
     }
-  };
+  }, [code, language, stepDesc, stepIndex, totalSteps, nodeKind, nodeLabel, vars, output]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
