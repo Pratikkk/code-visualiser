@@ -36,8 +36,12 @@ export function QuizPanel({ code, language, output, onComplete }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const reportedRef = useRef(false);
+  const quizAbortRef = useRef<AbortController | null>(null);
 
   const generate = async () => {
+    if (quizAbortRef.current) quizAbortRef.current.abort();
+    const ctrl = new AbortController();
+    quizAbortRef.current = ctrl;
     setLoading(true);
     setError("");
     setQuestions(null);
@@ -48,14 +52,17 @@ export function QuizPanel({ code, language, output, onComplete }: Props) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code, language, output }),
+        signal: ctrl.signal,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Request failed");
       setQuestions(data.questions);
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
       setLoading(false);
+      quizAbortRef.current = null;
     }
   };
 

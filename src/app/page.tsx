@@ -14,6 +14,7 @@ import { computeVisualState } from "@/lib/visual-state";
 import { classifyStepSound, sfx } from "@/lib/sounds";
 import { VarHistory } from "@/components/visualizer/VarHistory";
 import { useToast } from "@/hooks/use-toast";
+import { useBreakpointHistory } from "@/hooks/use-breakpoint-history";
 import { FlowChartCanvas } from "@/components/visualizer/FlowChartCanvas";
 import { CodeEditor } from "@/components/visualizer/CodeEditor";
 import { AiTutorPanel } from "@/components/visualizer/AiTutorPanel";
@@ -62,6 +63,8 @@ import {
   Sparkles,
   MousePointerClick,
   AudioLines,
+  Undo2,
+  Redo2,
   Code2,
   Loader2,
   Target,
@@ -149,7 +152,15 @@ export default function Home() {
   const [predictMode, setPredictMode] = useState(false);
   const [pendingQ, setPendingQ] = useState<PredictQuestion | null>(null);
   const [predScore, setPredScore] = useState({ correct: 0, wrong: 0, streak: 0, best: 0 });
-  const [breakpoints, setBreakpoints] = useState<Set<number>>(new Set());
+  const {
+    breakpoints,
+    toggleBreakpoint,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    reset,
+  } = useBreakpointHistory();
   const [pausedByBreakpoint, setPausedByBreakpoint] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [schemaOpen, setSchemaOpen] = useState(false);
@@ -158,6 +169,7 @@ export default function Home() {
   const [sfxOn, setSfxOn] = useState(true);
   const [restored, setRestored] = useState(false);
   const outputRef = useRef<HTMLDivElement>(null);
+  const analyzeAbortRef = useRef<AbortController | null>(null);
   const { toast } = useToast();
 
   // ------------------------- learning & engagement -------------------------
@@ -210,7 +222,7 @@ export default function Home() {
     setSelectedNodeId(null);
     setPendingQ(null);
     setPredScore({ correct: 0, wrong: 0, streak: 0, best: 0 });
-    setBreakpoints(new Set());
+    reset();
     setPausedByBreakpoint(false);
     setSqlRun(null);
     try {
@@ -221,10 +233,14 @@ export default function Home() {
         setSqlRun(run);
         setResult(sqlResult);
       } else {
+        if (analyzeAbortRef.current) analyzeAbortRef.current.abort();
+        const ctrl = new AbortController();
+        analyzeAbortRef.current = ctrl;
         const res = await fetch("/api/analyze", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code: src, language: lang }),
+          signal: ctrl.signal,
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Analysis failed");
@@ -233,9 +249,11 @@ export default function Home() {
       setVizCode(src);
       award([{ type: "visualize", language: lang }]);
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       setAnalyzeError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
       setAnalyzing(false);
+      analyzeAbortRef.current = null;
     }
   }, [award]);
 
@@ -395,17 +413,14 @@ export default function Home() {
     setPausedByBreakpoint(false);
   }, []);
 
-  const toggleBreakpoint = useCallback(
+  const handleToggleBreakpoint = useCallback(
     (line: number) => {
       if (!line || line <= 0) return;
       const had = breakpoints.has(line);
-      const next = new Set(breakpoints);
-      if (had) next.delete(line);
-      else next.add(line);
-      setBreakpoints(next);
+      toggleBreakpoint(line);
       if (!had) award([{ type: "breakpoint" }]);
     },
-    [breakpoints, award],
+    [breakpoints, toggleBreakpoint, award],
   );
 
   // indexes of steps that produced console output (for timeline markers + jumps)
@@ -513,7 +528,16 @@ export default function Home() {
         setShortcutsOpen((o) => !o);
       } else if (e.key.toLowerCase() === "b") {
         const ln = steps[Math.min(stepIdx, steps.length - 1)]?.line;
-        if (ln && ln > 0) toggleBreakpoint(ln);
+        if (ln && ln > 0) handleToggleBreakpoint(ln);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && e.shiftKey) {
+        e.preventDefault();
+        redo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        redo();
       } else if (e.key.toLowerCase() === "l") {
         e.preventDefault();
         setLoop((l) => !l);
@@ -527,7 +551,7 @@ export default function Home() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [requestNext, predictMode, stop, jumpOutput, toggleBreakpoint, steps, stepIdx, narrate]);
+  }, [requestNext, predictMode, stop, jumpOutput, handleToggleBreakpoint, undo, redo, steps, stepIdx, narrate]);
 
   const activeNodeId = useMemo(() => {
     if (!currentStep || !flow) return null;
@@ -855,6 +879,28 @@ export default function Home() {
                   Auto-detect language
                 </SecondaryButton>
               </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <SecondaryButton
+                  size="sm"
+                  onClick={undo}
+                  disabled={!canUndo}
+                  className="col-span-2 w-full"
+                  title="Undo last breakpoint toggle (⌘Z / Ctrl+Z)"
+                >
+                  <Undo2 className="mr-2 h-4 w-4" />
+                  Undo breakpoint
+                </SecondaryButton>
+                <SecondaryButton
+                  size="sm"
+                  onClick={redo}
+                  disabled={!canRedo}
+                  className="col-span-2 w-full"
+                  title="Redo last undone breakpoint toggle (⌘⇧Z / Ctrl+Y)"
+                >
+                  <Redo2 className="mr-2 h-4 w-4" />
+                  Redo breakpoint
+                </SecondaryButton>
+              </div>
             </CardHeader>
             <CardContent className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
               <div className="flex min-h-[260px] flex-1 flex-col">
@@ -864,7 +910,7 @@ export default function Home() {
                   activeLine={activeLine}
                   errorLine={parseErrorLine}
                   breakpoints={breakpoints}
-                  onToggleBreakpoint={toggleBreakpoint}
+                  onToggleBreakpoint={handleToggleBreakpoint}
                   onVisualize={runVisualize}
                 />
               </div>
