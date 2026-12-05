@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { Button } from "@/components/ui/button";
+import { PrimaryButton } from "@/components/ui/primary-button";
+import { SecondaryButton } from "@/components/ui/secondary-button";
 import { Slider } from "@/components/ui/slider";
 import { Loader2, Sparkles, Gauge, FlaskConical } from "lucide-react";
 import {
@@ -300,16 +301,15 @@ export function ComplexityPanel({ code, language, report }: Props) {
 
       {/* -------- AI explanation -------- */}
       <div className="mt-4">
-        <Button
+        <SecondaryButton
           size="sm"
-          variant="outline"
-          className="w-full border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+          className="w-full"
           onClick={explainWithAi}
           disabled={explaining}
         >
           {explaining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
           {explaining ? "Thinking..." : "Explain this complexity with AI"}
-        </Button>
+        </SecondaryButton>
         {explainError && <p className="mt-2 text-xs text-red-600">{explainError}</p>}
         {explanation && (
           <div className="prose prose-xs mt-3 max-w-none rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs leading-relaxed text-zinc-700 [&_li]:my-0 [&_p]:my-1 [&_strong]:text-zinc-800">

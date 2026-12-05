@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { PrimaryButton } from "@/components/ui/primary-button";
+import { SecondaryButton } from "@/components/ui/secondary-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
@@ -60,19 +61,17 @@ export function AiTutorPanel({ code, language = "javascript", stepDesc, stepInde
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="grid grid-cols-1 gap-2">
-        <Button onClick={() => ask("overview")} disabled={loading !== null} className="bg-emerald-600 hover:bg-emerald-700 text-white h-11">
+        <PrimaryButton onClick={() => ask("overview")} disabled={loading !== null}>
           {loading === "overview" ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <BookOpen className="w-4 h-4 mr-2" />}
           Explain this program
-        </Button>
-        <Button
+        </PrimaryButton>
+        <SecondaryButton
           onClick={() => ask("step")}
           disabled={loading !== null || totalSteps === 0}
-          variant="outline"
-          className="border-emerald-300 text-emerald-700 hover:bg-emerald-50 h-11"
         >
           {loading === "step" ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Footprints className="w-4 h-4 mr-2" />}
           Explain current step
-        </Button>
+        </SecondaryButton>
       </div>
 
       {error && (

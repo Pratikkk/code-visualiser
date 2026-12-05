@@ -39,6 +39,8 @@ import {
   type XpEvent,
 } from "@/lib/learning";
 import { Button } from "@/components/ui/button";
+import { PrimaryButton } from "@/components/ui/primary-button";
+import { SecondaryButton } from "@/components/ui/secondary-button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -842,17 +844,16 @@ export default function Home() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Button
-                  variant="outline"
+                <SecondaryButton
                   size="sm"
                   onClick={autoDetectLanguage}
-                  className="col-span-2 h-9 w-full border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800"
+                  className="col-span-2 w-full"
                   aria-label="Auto-detect language from the code"
                   title="Auto-detect the language of your code"
                 >
                   <Wand2 className="mr-2 h-4 w-4" />
                   Auto-detect language
-                </Button>
+                </SecondaryButton>
               </div>
             </CardHeader>
             <CardContent className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
@@ -884,10 +885,10 @@ export default function Home() {
                 </div>
               )}
 
-              <Button
+              <PrimaryButton
                 onClick={runVisualize}
                 disabled={analyzing}
-                className="h-11 bg-emerald-600 text-white hover:bg-emerald-700"
+                className="w-full"
                 aria-label={runsLocally ? "Visualize code" : "Analyze code with AI"}
               >
                 {analyzing ? (
@@ -902,7 +903,7 @@ export default function Home() {
                   : runsLocally
                     ? "Visualize"
                     : "Visualize with AI"}
-              </Button>
+              </PrimaryButton>
               <p className="text-center text-xs text-zinc-400">{LANG_HINTS[language]}</p>
             </CardContent>
           </Card>

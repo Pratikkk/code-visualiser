@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { PrimaryButton } from "@/components/ui/primary-button";
+import { SecondaryButton } from "@/components/ui/secondary-button";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -76,10 +77,9 @@ export function QuizPanel({ code, language, output, onComplete }: Props) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex items-center gap-2">
-        <Button
+        <PrimaryButton
           onClick={generate}
           disabled={loading || !code}
-          className="h-11 flex-1 bg-emerald-600 text-white hover:bg-emerald-700"
         >
           {loading ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -87,7 +87,7 @@ export function QuizPanel({ code, language, output, onComplete }: Props) {
             <ClipboardCheck className="mr-2 h-4 w-4" />
           )}
           {questions ? "New quiz" : "Generate quiz with AI"}
-        </Button>
+        </PrimaryButton>
         {questions && answeredCount > 0 && (
           <Badge variant="outline" className="gap-1 border-emerald-300 text-emerald-700">
             <Trophy className="h-3 w-3" />
@@ -163,15 +163,14 @@ export function QuizPanel({ code, language, output, onComplete }: Props) {
               );
             })}
 
-            <Button
+            <SecondaryButton
               onClick={generate}
-              variant="outline"
-              className="h-9 w-full border-zinc-300 text-zinc-600"
+              className="w-full"
               size="sm"
             >
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
               Regenerate quiz
-            </Button>
+            </SecondaryButton>
           </div>
         </ScrollArea>
       )}
