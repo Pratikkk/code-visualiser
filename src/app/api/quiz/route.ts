@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import ZAI from "z-ai-web-dev-sdk";
 import JSON5 from "json5";
+import { chatCompletion } from "@/lib/ai-client";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -44,9 +44,15 @@ interface QuizQuestion {
   explanation: string;
 }
 
+interface QuizBody {
+  code?: string;
+  language?: string;
+  output?: string[];
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { code?: string; language?: string; output?: string[] };
+    const body = (await req.json()) as QuizBody;
     const lang = body?.language ?? "javascript";
     if (!body?.code || typeof body.code !== "string") {
       return NextResponse.json({ error: "Missing code" }, { status: 400 });
@@ -68,27 +74,24 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join("\n");
 
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
+    const raw = await chatCompletion({
       messages: [
         { role: "assistant", content: SYSTEM_PROMPT },
         { role: "user", content: userContent },
       ],
-      thinking: { type: "disabled" },
     });
 
-    let raw = completion.choices[0]?.message?.content ?? "";
     if (!raw.trim()) {
       return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }
 
-    raw = raw.replace(/```json/gi, "```").trim();
-    const start = raw.indexOf("[");
-    const end = raw.lastIndexOf("]");
+    const cleaned = raw.replace(/```json/gi, "```").trim();
+    const start = cleaned.indexOf("[");
+    const end = cleaned.lastIndexOf("]");
     if (start < 0 || end <= start) {
       return NextResponse.json({ error: "AI returned an unparseable quiz" }, { status: 502 });
     }
-    const jsonText = raw.slice(start, end + 1);
+    const jsonText = cleaned.slice(start, end + 1);
 
     let parsed: unknown;
     try {

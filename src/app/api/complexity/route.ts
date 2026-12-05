@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import ZAI from "z-ai-web-dev-sdk";
+import { chatCompletion } from "@/lib/ai-client";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -65,16 +65,13 @@ Never invent behavior that is not in the provided data. If the static estimate m
       .filter(Boolean)
       .join("\n");
 
-    const zai = await ZAI.create();
-    const completion = await zai.chat.completions.create({
+    const explanation = await chatCompletion({
       messages: [
         { role: "assistant", content: systemPrompt },
         { role: "user", content: userContent },
       ],
-      thinking: { type: "disabled" },
     });
 
-    const explanation = completion.choices[0]?.message?.content;
     if (!explanation || !explanation.trim()) {
       return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }

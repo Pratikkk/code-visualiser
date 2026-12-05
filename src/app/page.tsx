@@ -285,7 +285,7 @@ export default function Home() {
     } catch {
       // storage may be unavailable (private mode)
     }
-  }, [code, language, restored]);
+    }, [code, language, restored]);
 
   // restore saved playback preferences after mount (lazily, so the server
   // render matches the first client render — no hydration mismatch)
