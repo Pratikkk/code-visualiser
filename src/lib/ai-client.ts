@@ -65,6 +65,7 @@ export async function chatCompletion(opts: AIChatOptions): Promise<string> {
   });
 
   let content = "";
+  let reasoning = "";
   for await (const chunk of stream) {
     const choice = chunk.choices[0];
     if (!choice) continue;
@@ -72,9 +73,14 @@ export async function chatCompletion(opts: AIChatOptions): Promise<string> {
     if (delta.content) {
       content += delta.content;
     }
+    const r = (delta as unknown as { reasoning_content?: string }).reasoning_content;
+    if (r) {
+      reasoning += r;
+    }
   }
 
-  return content;
+  // Nemotron may put the answer in reasoning_content when content is empty
+  return content.trim() ? content : reasoning.trim();
 }
 
 /** Send a streaming chat-completion request to NVIDIA Nemotron, yielding text chunks. */
@@ -99,6 +105,11 @@ export async function* streamChatCompletion(opts: AIChatOptions): AsyncGenerator
     const delta = choice.delta;
     if (delta.content) {
       yield delta.content;
+    } else {
+      const r = (delta as unknown as { reasoning_content?: string }).reasoning_content;
+      if (r) {
+        yield r;
+      }
     }
   }
 }

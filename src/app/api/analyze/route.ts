@@ -70,20 +70,34 @@ export async function POST(req: NextRequest) {
 
     // Check cache first — same code + language returns instantly
     const cached = getCachedAnalyze(body.code, lang);
-    let raw: string;
+    let raw: string = "";
     if (cached) {
       raw = cached;
     } else {
-      raw = await chatCompletion({
-        messages: [
-          { role: "assistant", content: SYSTEM_PROMPT },
-          { role: "user", content: userContent },
-        ],
-        temperature: 0,        // deterministic output for trace JSON
-        top_p: 1,
-        max_tokens: 2048,      // trace JSON is compact; no need for 16k
-        seed: 42,
-      });
+      // Retry up to 2 times on empty/failed NVIDIA responses
+      let lastErr: unknown = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          raw = await chatCompletion({
+            messages: [
+              { role: "assistant", content: SYSTEM_PROMPT },
+              { role: "user", content: userContent },
+            ],
+            temperature: 0,        // deterministic output for trace JSON
+            top_p: 1,
+            max_tokens: 2048,      // trace JSON is compact; no need for 16k
+            seed: 42,
+          });
+          if (raw.trim()) break;
+          lastErr = new Error("Empty response from AI");
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!raw || !raw.trim()) {
+        console.error("analyze empty after retries:", lastErr);
+        return NextResponse.json({ error: "Empty response from AI. Please try again." }, { status: 502 });
+      }
       setCachedAnalyze(body.code, lang, raw);
     }
     if (!raw.trim()) {

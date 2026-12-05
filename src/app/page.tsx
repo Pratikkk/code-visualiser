@@ -879,26 +879,26 @@ export default function Home() {
                   Auto-detect language
                 </SecondaryButton>
               </div>
-              <div className="mt-2 grid grid-cols-2 gap-2">
+              <div className="mt-2 flex gap-1">
                 <SecondaryButton
                   size="sm"
                   onClick={undo}
                   disabled={!canUndo}
-                  className="col-span-2 w-full"
+                  className="size-9 p-0"
                   title="Undo last breakpoint toggle (⌘Z / Ctrl+Z)"
+                  aria-label="Undo breakpoint"
                 >
-                  <Undo2 className="mr-2 h-4 w-4" />
-                  Undo breakpoint
+                  <Undo2 className="h-4 w-4" />
                 </SecondaryButton>
                 <SecondaryButton
                   size="sm"
                   onClick={redo}
                   disabled={!canRedo}
-                  className="col-span-2 w-full"
+                  className="size-9 p-0"
                   title="Redo last undone breakpoint toggle (⌘⇧Z / Ctrl+Y)"
+                  aria-label="Redo breakpoint"
                 >
-                  <Redo2 className="mr-2 h-4 w-4" />
-                  Redo breakpoint
+                  <Redo2 className="h-4 w-4" />
                 </SecondaryButton>
               </div>
             </CardHeader>
