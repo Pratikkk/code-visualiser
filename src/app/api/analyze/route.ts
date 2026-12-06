@@ -206,7 +206,9 @@ export async function POST(req: NextRequest) {
     const complexity = detectCodeComplexity(body.code, lang);
     const needsLargeContext = codeTokens > 15000 || complexity === "large-codebase" || complexity === "complex";
     const maxTokens = needsLargeContext ? 12288 : 8192;  // More tokens for complex/recursive
-    const timeoutMs = needsLargeContext ? 180_000 : 90_000;
+    // Per-model deadline; the fallback chain fails over instead of retrying a
+    // stalled model, so worst case ≈ 2× this, not 2×retry×models.
+    const timeoutMs = needsLargeContext ? 120_000 : 60_000;
 
     // Use fallback chain with auto model selection
     let raw: string;

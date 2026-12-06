@@ -44,8 +44,10 @@ export interface ModelInfo {
 // Model registry - only two models
 export const MODEL_REGISTRY: Record<string, ModelInfo> = {
   // Fast general with 1M context - primary for speed
+  // NOTE: the real NIM model id uses a DOT: z-ai/glm-5.3-flash
+  // (verified via GET /v1/models — "z-ai/glm-5-3-flash" 404s)
   "glm-5-3-flash": {
-    id: "z-ai/glm-5-3-flash",
+    id: "z-ai/glm-5.3-flash",
     name: "GLM 5 3 Flash",
     activeParams: "18B (MoE)",
     totalParams: "320B",
@@ -103,11 +105,34 @@ export const TASK_MODEL_PREFERENCES: Record<string, string[]> = {
 };
 
 // OpenAI client (single instance)
+// No client-level timeout: per-call AbortControllers govern deadlines (a
+// client-level timeout silently capped slow-but-working Nemotron calls at 60s).
 const client = new OpenAI({
   baseURL: "https://integrate.api.nvidia.com/v1",
   apiKey: process.env.NVIDIA_API_KEY,
-  timeout: 60_000,
 });
+
+/**
+ * Detect aborts/timeouts from both Node's AbortError and the OpenAI SDK's
+ * wrappers — the SDK rethrows our controller's abort as a plain `Error`
+ * ("Request was aborted.") with the AbortError only as `.cause`.
+ */
+function isAbortLike(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (
+    err.name === "AbortError" ||
+    err.name === "APIUserAbortError" ||
+    err.name === "APIConnectionTimeoutError"
+  ) {
+    return true;
+  }
+  if (/abort|timed out/i.test(err.message)) return true;
+  const cause = (err as { cause?: unknown }).cause;
+  return (
+    cause instanceof Error &&
+    (cause.name === "AbortError" || /abort|timed out/i.test(cause.message))
+  );
+}
 
 /**
  * Estimate token count for code (rough: ~4 chars per token for code)
@@ -273,7 +298,7 @@ export async function chatCompletion(opts: AIChatOptions): Promise<string> {
     return answer;
   } catch (err) {
     clearTimeout(timeoutId);
-    if (err instanceof Error && err.name === "AbortError") {
+    if (isAbortLike(err)) {
       throw new Error(`AI request timed out after ${timeoutMs}ms (model: ${modelId})`);
     }
     throw err;
@@ -324,7 +349,7 @@ export async function chatCompletionWithModel(
     return answer;
   } catch (err) {
     clearTimeout(timeoutId);
-    if (err instanceof Error && err.name === "AbortError") {
+    if (isAbortLike(err)) {
       throw new Error(`AI request timed out after ${timeoutMs}ms (model: ${modelId})`);
     }
     throw err;
@@ -357,21 +382,21 @@ export async function chatCompletionWithFallback(
         });
       } catch (err) {
         lastErr = err instanceof Error ? err : new Error(String(err));
-        
-        // Don't retry on certain errors
-        if (lastErr.message.includes("timed out") && attempt < maxRetries) {
-          // Retry same model on timeout
-        } else if (lastErr.message.includes("Empty response") && attempt < maxRetries) {
-          // Retry same model on empty response
-        } else {
-          // Try next model in fallback chain
+
+        if (isAbortLike(err)) {
+          // Stalled/aborted request: waiting on the same model again just
+          // doubles the user's spinner — fail over to the next model now.
           break;
         }
-        
-        if (attempt < maxRetries) {
-          const delay = baseDelayMs * Math.pow(2, attempt);
-          await new Promise((r) => setTimeout(r, delay));
+        if (lastErr.message.includes("Empty response") && attempt < maxRetries) {
+          // Empty output is worth one retry on the same model.
+          if (attempt < maxRetries) {
+            await new Promise((r) => setTimeout(r, baseDelayMs));
+          }
+          continue;
         }
+        // Auth / not-found / bad request: this model can't serve us — next.
+        break;
       }
     }
   }
