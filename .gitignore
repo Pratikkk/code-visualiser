@@ -52,3 +52,16 @@ prompt
 server.log
 # Skills directory
 /skills/
+
+# databases (local SQLite / Prisma dev databases)
+db/*.db
+db/*.db-journal
+db/*.sqlite
+db/*.sqlite3
+prisma/*.db
+prisma/*.db-journal
+prisma/dev.db*
+
+# tool / agent generated artifacts
+tool-results/
+*.pid
