@@ -618,7 +618,7 @@ export default function Home() {
       getDailyChallenge(
         SAMPLES.map((s) => ({
           sampleId: s.id,
-          title: s.title,
+          title: s.name,
           language: s.language,
           code: s.code,
         })),
