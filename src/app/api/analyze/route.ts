@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import JSON5 from "json5";
-import { 
-  chatCompletionWithFallback, 
-  getCachedAnalyze, 
+import {
+  chatCompletionWithFallback,
+  getCachedAnalyze,
   setCachedAnalyze,
   estimateCodeTokens,
-  detectCodeComplexity 
+  detectCodeComplexity
 } from "@/lib/ai-client";
+import { parseAiJson, validateAiTrace, type ParseTier } from "@/lib/ai-json";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -194,7 +194,8 @@ export async function POST(req: NextRequest) {
       "OUTPUT ONLY A VALID JSON OBJECT. NO TEXT. NO MARKDOWN. NO EXPLANATIONS.",
     ].join("\n");
 
-    // Check cache first — same code + language returns instantly
+    // Check cache first — same code + language returns instantly.
+    // The cache holds the *validated* trace, so cached hits skip re-validation.
     const cached = getCachedAnalyze(body.code, lang);
     if (cached) {
       return NextResponse.json({ trace: JSON.parse(cached) });
@@ -235,127 +236,40 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }
 
-    // Extract JSON from response (model may include explanation despite prompt)
-    let jsonText = raw.trim();
-    jsonText = jsonText.replace(/```json/gi, "").replace(/```/g, "").trim();
-
-    // Find the first valid JSON object with nodes/edges/steps
-    const trace = parseTraceJson(jsonText);
-    if (!trace || typeof trace !== "object" || Array.isArray(trace)) {
-      console.error("analyze parse failed. raw:", raw.slice(0, 500));
+    // Tiered parse: strict first, lenient repairs later, truncation repair last.
+    const parsed = parseAiJson(raw, true);
+    if (!parsed) {
+      console.error("analyze parse failed (no JSON found). raw head:", raw.slice(0, 500));
       return NextResponse.json({ error: "AI returned malformed JSON. Please try again." }, { status: 502 });
     }
-    const traceObj = trace as Record<string, unknown>;
-    if (!traceObj.nodes) {
-      console.error("analyze incomplete trace. keys:", Object.keys(traceObj));
-      return NextResponse.json({ error: "AI returned incomplete trace. Please try again." }, { status: 502 });
+
+    // Structural validation: drop invalid nodes/edges/steps, reject empty traces.
+    const validation = validateAiTrace(parsed.value);
+    if (!validation.ok || !validation.trace) {
+      console.error(
+        `analyze validation failed (tier=${parsed.tier}): ${validation.reason}. raw head:`,
+        raw.slice(0, 500),
+      );
+      return NextResponse.json({ error: "AI returned an invalid visualization trace. Please try again." }, { status: 502 });
     }
 
-    setCachedAnalyze(body.code, lang, jsonText);
-    return NextResponse.json({ trace });
+    const { nodes, edges, steps } = validation.dropped ?? {};
+    const droppedTotal = (nodes ?? 0) + (edges ?? 0) + (steps ?? 0);
+    if (parsed.tier !== "strict" || droppedTotal > 0) {
+      console.warn(
+        `analyze trace accepted with tier=${parsed.tier as ParseTier}, dropped=${droppedTotal} ` +
+          `(nodes=${nodes ?? 0}, edges=${edges ?? 0}, steps=${steps ?? 0}, vars=${validation.dropped?.vars ?? 0})`,
+      );
+    }
+
+    // Cache the sanitized trace (not the raw text) so cache hits are pre-validated.
+    setCachedAnalyze(body.code, lang, JSON.stringify(validation.trace));
+    return NextResponse.json({
+      trace: validation.trace,
+      meta: { parseTier: parsed.tier, dropped: validation.dropped },
+    });
   } catch (err) {
     console.error("analyze error:", err);
     return NextResponse.json({ error: "Failed to analyze the code. Please try again." }, { status: 500 });
-  }
-}
-
-function parseTraceJson(jsonText: string): unknown {
-  const pyFixed = fixPythonLiterals(jsonText);
-  const candidates: string[] = [jsonText, pyFixed, jsonText.replace(/,\s*([}\]])/g, "$1"), pyFixed.replace(/,\s*([}\]])/g, "$1")];
-  for (const c of candidates) {
-    try {
-      return JSON.parse(c);
-    } catch {
-      try {
-        return JSON5.parse(c);
-      } catch {
-        // keep trying
-      }
-    }
-  }
-  // repair truncated output: cut back to the last complete object, then close brackets
-  const marks: number[] = [];
-  for (let i = 0; i < jsonText.length - 1; i++) {
-    if (jsonText[i] === "}" && (jsonText[i + 1] === "," || jsonText[i + 1] === "]")) marks.push(i);
-  }
-  for (let m = marks.length - 1; m >= Math.max(0, marks.length - 5); m--) {
-    let cut = jsonText.slice(0, marks[m] + 1).replace(/,\s*$/, "");
-    cut = closeJson(cut);
-    if (cut) {
-      for (const attempt of [cut, fixPythonLiterals(cut)]) {
-        try {
-          return JSON.parse(attempt);
-        } catch {
-          try {
-            return JSON5.parse(attempt);
-          } catch {
-            // keep trying earlier cut points
-          }
-        }
-      }
-    }
-  }
-  return null;
-}
-
-/** Replace Python-style literals (True/False/None/NaN) with JSON equivalents, outside of strings. */
-function fixPythonLiterals(s: string): string {
-  const map: Record<string, string> = { True: "true", False: "false", None: "null", NaN: "null", Infinity: "null" };
-  let out = "";
-  let inStr = false;
-  let quote = "";
-  let esc = false;
-  for (let i = 0; i < s.length; i++) {
-    const ch = s[i];
-    if (inStr) {
-      out += ch;
-      if (esc) esc = false;
-      else if (ch === "\\") esc = true;
-      else if (ch === quote) inStr = false;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      inStr = true;
-      quote = ch;
-      out += ch;
-      continue;
-    }
-    if (/[A-Za-z_]/.test(ch)) {
-      let j = i;
-      while (j < s.length && /[A-Za-z_0-9]/.test(s[j])) j++;
-      const word = s.slice(i, j);
-      out += map[word] ?? word;
-      i = j - 1;
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-
-function closeJson(s: string): string | null {
-  const stack: string[] = [];
-  let inStr = false;
-  let esc = false;
-  for (const ch of s) {
-    if (inStr) {
-      if (esc) esc = false;
-      else if (ch === "\\") esc = true;
-      else if (ch === '"') inStr = false;
-      continue;
-    }
-    if (ch === '"') inStr = true;
-    else if (ch === "{" || ch === "[") stack.push(ch);
-    else if (ch === "}" || ch === "]") stack.pop();
-  }
-  let out = s.replace(/,\s*$/, "");
-  if (inStr) out += '"';
-  out = out.replace(/,\s*$/, "").replace(/:\s*$/, ":null");
-  for (let i = stack.length - 1; i >= 0; i--) out += stack[i] === "{" ? "}" : "]";
-  try {
-    JSON.parse(out);
-    return out;
-  } catch {
-    return null;
   }
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import JSON5 from "json5";
 import { chatCompletionWithFallback, estimateCodeTokens, detectCodeComplexity } from "@/lib/ai-client";
+import { parseAiJson, validateQuizQuestions } from "@/lib/ai-json";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -121,62 +121,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }
 
-    // Extract JSON object (expecting { "questions": [...] })
-    let jsonText = raw.trim();
-    jsonText = jsonText.replace(/```json/gi, "").replace(/```/g, "").trim();
-    
-    // Find first { and last }
-    const start = jsonText.indexOf("{");
-    const end = jsonText.lastIndexOf("}");
-    if (start < 0 || end <= start) {
-      console.error("quiz parse failed - no JSON object. raw:", raw.slice(0, 500));
-      return NextResponse.json({ error: "AI returned malformed quiz JSON. Please try again." }, { status: 502 });
-    }
-    jsonText = jsonText.slice(start, end + 1);
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(jsonText);
-    } catch {
-      try {
-        parsed = JSON5.parse(jsonText);
-      } catch {
-        console.error("quiz parse failed. head:", raw.slice(0, 300));
-        return NextResponse.json({ error: "AI returned malformed quiz JSON. Please try again." }, { status: 502 });
-      }
-    }
-
-    if (!parsed || typeof parsed !== "object") {
-      return NextResponse.json({ error: "AI returned an unexpected quiz format" }, { status: 502 });
-    }
-
-    const parsedObj = parsed as Record<string, unknown>;
-    const questionsArray = parsedObj.questions;
-    if (!Array.isArray(questionsArray)) {
-      console.error("quiz parse failed - no questions array. keys:", Object.keys(parsedObj));
+    // Tiered parse + strict per-question validation (shared with /api/analyze).
+    const parsed = parseAiJson(raw, false); // no truncation repair for quizzes
+    if (!parsed) {
+      console.error("quiz parse failed (no JSON found). raw head:", raw.slice(0, 500));
       return NextResponse.json({ error: "AI returned malformed quiz JSON. Please try again." }, { status: 502 });
     }
 
-    const questions: QuizQuestion[] = [];
-    for (const q of questionsArray) {
-      if (!q || typeof q !== "object") continue;
-      const obj = q as Record<string, unknown>;
-      const question = typeof obj.question === "string" ? obj.question : "";
-      const options = Array.isArray(obj.options)
-        ? obj.options.filter((o): o is string => typeof o === "string").slice(0, 4)
-        : [];
-      const answer = typeof obj.answer === "number" ? obj.answer : -1;
-      const explanation = typeof obj.explanation === "string" ? obj.explanation : "";
-      if (question && options.length >= 2 && answer >= 0 && answer < options.length) {
-        questions.push({ question, options, answer, explanation });
-      }
-    }
-
-    if (questions.length === 0) {
+    const validation = validateQuizQuestions(parsed.value);
+    if (!validation.ok || !validation.questions) {
+      console.error(
+        `quiz validation failed (tier=${parsed.tier}): ${validation.reason}. raw head:`,
+        raw.slice(0, 500),
+      );
       return NextResponse.json({ error: "The AI produced no valid quiz questions. Try again." }, { status: 502 });
     }
 
-    return NextResponse.json({ questions });
+    if (parsed.tier !== "strict" || (validation.dropped ?? 0) > 0) {
+      console.warn(
+        `quiz accepted with tier=${parsed.tier}, dropped=${validation.dropped ?? 0}, kept=${validation.questions.length}`,
+      );
+    }
+
+    return NextResponse.json({ questions: validation.questions });
   } catch (err) {
     console.error("quiz error:", err);
     return NextResponse.json({ error: "Failed to generate the quiz. Please try again." }, { status: 500 });

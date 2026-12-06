@@ -4,6 +4,7 @@
 // ---------------------------------------------------------------------------
 
 import OpenAI from "openai";
+import { extractBalancedJsonSpan } from "@/lib/ai-json";
 
 export interface AIMessage {
   role: "system" | "user" | "assistant";
@@ -200,67 +201,33 @@ export function getModelInfo(key: string): ModelInfo | undefined {
 /**
  * Extract the actual answer from a response that may contain reasoning/thinking tokens.
  * Many models (Nemotron, Mistral, etc.) output reasoning first, then the answer.
+ *
+ * Instead of regex-stripping "reasoning-sounding" prose (which could mangle
+ * legitimate answers), this extracts the first *balanced* JSON span when one
+ * exists and otherwise returns the content untouched. Callers still validate
+ * the parsed result, so nothing malformed slips through here.
  */
 function extractAnswer(content: string, reasoning?: string): string {
   if (content?.trim()) {
-    let cleaned = content.trim();
-    
-    // Remove "Here's a thinking process:" style prefixes (including multi-line)
-    cleaned = cleaned.replace(/^.*?(?:thinking process|reasoning|analysis):/is, "").trim();
-    
-    // Remove numbered thinking steps (1. 2. 3.) at start of lines
-    cleaned = cleaned.replace(/^\d+\.\s+/gm, "").trim();
-    
-    // Remove reasoning phrases anywhere in first 500 chars
-    const reasoningPatterns = [
-      /^.*?here'?s a thinking process:?/is,
-      /^.*?thinking process:?/is,
-      /^.*?reasoning:?/is,
-      /^.*?analysis:?/is,
-      /^.*?let me think.*?\n/is,
-      /^.*?i need to.*?\n/is,
-      /^.*?step \d+:?/is,
-      /^.*?first,/is,
-      /^.*?to solve this.*?\n/is,
-      /^.*?\d+\..*?\n.*?\d+\..*?\n/is,
-    ];
-    
-    for (const pattern of reasoningPatterns) {
-      cleaned = cleaned.replace(pattern, "").trim();
+    const trimmed = content.trim();
+
+    // If the content already starts with JSON, use it as-is.
+    if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+      return trimmed;
     }
-    
-    // If after cleaning we have JSON or array, return it
-    const jsonStart = cleaned.indexOf("{");
-    const arrayStart = cleaned.indexOf("[");
-    if (jsonStart >= 0 || arrayStart >= 0) {
-      let start = -1;
-      if (jsonStart >= 0 && arrayStart >= 0) start = Math.min(jsonStart, arrayStart);
-      else if (jsonStart >= 0) start = jsonStart;
-      else if (arrayStart >= 0) start = arrayStart;
-      
-      if (start >= 0) {
-        return cleaned.slice(start).trim();
-      }
-    }
-    
-    // If content looks like pure reasoning (no code/JSON), check reasoning field
-    const looksLikeReasoning = 
-      /thinking process|reasoning|analysis|let me think|step \d+|first,/i.test(cleaned.slice(0, 200)) &&
-      !/\{.*\}|\[.*\]/.test(cleaned);
-    
-    if (looksLikeReasoning && reasoning?.trim()) {
-      const reasonCleaned = extractAnswer(reasoning, "");
-      if (reasonCleaned) return reasonCleaned;
-    }
-    
-    return cleaned;
+
+    // Otherwise try to lift a balanced JSON span out of surrounding prose.
+    const span = extractBalancedJsonSpan(trimmed);
+    if (span) return span.trim();
+
+    return trimmed;
   }
-  
-  // Fallback to reasoning content
+
+  // Fallback to reasoning content when the answer field is empty
   if (reasoning?.trim()) {
-    return extractAnswer(reasoning, "");
+    return reasoning.trim();
   }
-  
+
   return "";
 }
 
@@ -469,6 +436,3 @@ export function setCachedAnalyze(code: string, language: string, trace: string):
   }
   ANALYZE_CACHE.set(key, trace);
 }
-
-// Export types for external use
-export type { ModelInfo };
