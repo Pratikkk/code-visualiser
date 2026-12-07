@@ -11,13 +11,10 @@ import { NvidiaProvider, createNvidiaProvider } from "./nvidia";
 type ProviderFactory = (config: AIProviderConfig) => AIProvider;
 
 const PROVIDER_FACTORIES: Record<string, ProviderFactory> = {
-  openai: (config) => new (require("./openai").OpenAIProvider)(config),
-  anthropic: (config) => new (require("./anthropic").AnthropicProvider)(config),
-  nvidia: (config) => new (require("./nvidia").NvidiaProvider)(config),
-  custom: (config) => {
-    // Default to OpenAI-compatible for custom providers
-    return new (require("./openai").OpenAIProvider)(config);
-  },
+  openai: (config) => new OpenAIProvider(config),
+  anthropic: (config) => new AnthropicProvider(config),
+  nvidia: (config) => new NvidiaProvider(config),
+  custom: (config) => new OpenAIProvider(config),
 } as const;
 
 export class ProviderRegistryImpl implements ProviderRegistry {
@@ -33,7 +30,6 @@ export class ProviderRegistryImpl implements ProviderRegistry {
   }
 
   private loadUserConfig(): void {
-    // Load providers from user config
     for (const [id, config] of Object.entries(this.userConfig.providers)) {
       this.registerProviderConfig(config);
     }
@@ -45,8 +41,7 @@ export class ProviderRegistryImpl implements ProviderRegistry {
       Array.from(this.configs.entries()).map(([id, config]) => [id, config])
     );
     this.userConfig.defaultProviderId = this.defaultProviderId;
-    
-    // Persist to localStorage on client side
+
     if (typeof window !== "undefined") {
       try {
         localStorage.setItem("ai-config", JSON.stringify(this.userConfig));
@@ -57,15 +52,12 @@ export class ProviderRegistryImpl implements ProviderRegistry {
   }
 
   registerProviderConfig(config: AIProviderConfig): AIProvider {
-    // Validate config
     if (!config.id) throw new Error("Provider config must have an id");
     if (!config.name) throw new Error("Provider config must have a name");
     if (!config.type) throw new Error("Provider config must have a type");
 
     const factory = PROVIDER_FACTORIES[config.type];
-    if (!factory) {
-      throw new Error(`Unknown provider type: ${config.type}`);
-    }
+    if (!factory) throw new Error(`Unknown provider type: ${config.type}`);
 
     const provider = factory(config);
     this.providers.set(config.id, provider);
@@ -96,22 +88,16 @@ export class ProviderRegistryImpl implements ProviderRegistry {
   }
 
   getDefaultProvider(): AIProvider | undefined {
-    if (this.defaultProviderId) {
-      return this.providers.get(this.defaultProviderId);
-    }
-    // Return first available provider
+    if (this.defaultProviderId) return this.providers.get(this.defaultProviderId);
     return this.getEnabledProviders()[0];
   }
 
   setDefaultProvider(providerId: string): void {
-    if (!this.providers.has(providerId)) {
-      throw new Error(`Provider ${providerId} not found`);
-    }
+    if (!this.providers.has(providerId)) throw new Error(`Provider ${providerId} not found`);
     this.defaultProviderId = providerId;
     this.saveUserConfig();
   }
 
-  // Register a provider instance directly (for programmatic use)
   register(provider: AIProvider): void {
     this.providers.set(provider.id, provider);
     this.configs.set(provider.id, {
@@ -125,12 +111,10 @@ export class ProviderRegistryImpl implements ProviderRegistry {
     this.saveUserConfig();
   }
 
-  // Get configuration for a provider
   getConfig(providerId: string): AIProviderConfig | undefined {
     return this.configs.get(providerId);
   }
 
-  // Update provider configuration
   updateConfig(providerId: string, updates: Partial<AIProviderConfig>): void {
     const existing = this.configs.get(providerId);
     if (!existing) throw new Error(`Provider ${providerId} not found`);
@@ -138,7 +122,6 @@ export class ProviderRegistryImpl implements ProviderRegistry {
     const updated = { ...existing, ...updates };
     this.configs.set(providerId, updated);
 
-    // Recreate provider with new config
     const factory = PROVIDER_FACTORIES[updated.type];
     if (!factory) throw new Error(`Unknown provider type: ${updated.type}`);
 
@@ -147,22 +130,18 @@ export class ProviderRegistryImpl implements ProviderRegistry {
     this.saveUserConfig();
   }
 
-  // Get all provider configs
   getAllConfigs(): AIProviderConfig[] {
     return Array.from(this.configs.values());
   }
 
-  // Get the full user config
   getUserConfig(): UserAIConfig {
     return { ...this.userConfig };
   }
 
-  // Update user preferences
   updatePreferences(preferences: Partial<UserAIConfig["preferences"]>): void {
     this.userConfig.preferences = { ...this.userConfig.preferences, ...preferences };
   }
 
-  // Smart model selection across all providers
   async selectBestModel(options: {
     taskType?: "analyze" | "explain" | "quiz" | "complexity" | "chat";
     preferSpeed?: boolean;
@@ -177,22 +156,17 @@ export class ProviderRegistryImpl implements ProviderRegistry {
     for (const provider of providers) {
       const models = provider.getModels();
       for (const model of models) {
-        // Filter by requirements
         if (options.requiredContextWindow && model.contextWindow < options.requiredContextWindow) continue;
         if (options.requiredJsonMode && !model.supportsJsonMode) continue;
         if (options.maxCost && model.inputCostPer1k && model.outputCostPer1k) {
-          const estCost = (model.inputCostPer1k + model.outputCostPer1k) / 1000 * 1000; // rough estimate
+          const estCost = (model.inputCostPer1k + model.outputCostPer1k) / 1000 * 1000;
           if (estCost > options.maxCost) continue;
         }
 
         let score = 0;
-        if (options.preferSpeed) {
-          score += model.speedTier === "fastest" ? 10 : model.speedTier === "fast" ? 5 : 0;
-        }
-        if (options.preferQuality) {
-          score += model.speedTier === "slow" ? 10 : model.speedTier === "balanced" ? 5 : 0;
-        }
-        if (model.contextWindow >= 100000) score += 5; // Large context bonus
+        if (options.preferSpeed) score += model.speedTier === "fastest" ? 10 : model.speedTier === "fast" ? 5 : 0;
+        if (options.preferQuality) score += model.speedTier === "slow" ? 10 : model.speedTier === "balanced" ? 5 : 0;
+        if (model.contextWindow >= 100000) score += 5;
         if (model.supportsJsonMode) score += 3;
 
         if (!bestModel || score > bestModel.score) {
@@ -205,12 +179,10 @@ export class ProviderRegistryImpl implements ProviderRegistry {
   }
 }
 
-// Singleton instance
 let registryInstance: ProviderRegistryImpl | null = null;
 
 export function getProviderRegistry(): ProviderRegistryImpl {
   if (!registryInstance) {
-    // Try to load from localStorage on client side
     let initialConfig: UserAIConfig | undefined;
     if (typeof window !== "undefined") {
       try {
@@ -227,7 +199,6 @@ export function resetProviderRegistry(): void {
   registryInstance = null;
 }
 
-// Helper to create common provider configurations
 export const providerTemplates = {
   openai: (apiKey: string, options?: Partial<AIProviderConfig>): AIProviderConfig => ({
     id: "openai",

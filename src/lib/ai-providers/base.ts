@@ -3,13 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import OpenAI from "openai";
-import {
-  AIProvider,
-  AIProviderConfig,
-  AIModel,
-  AIChatOptions,
-  AIMessage,
-} from "./types";
+import { AIProvider, AIProviderConfig, AIModel, AIChatOptions, AIMessage } from "./types";
 import { extractBalancedJsonSpan } from "../ai-json";
 import { isAbortLike } from "../ai-client";
 
@@ -25,25 +19,16 @@ export abstract class BaseAIProvider implements AIProvider {
   abstract getDefaultModel(): string;
   abstract getProviderType(): string;
 
-  get id(): string {
-    return this.config.id;
-  }
-
-  get name(): string {
-    return this.config.name;
-  }
-
-  get type(): string {
-    return this.getProviderType();
-  }
+  get id(): string { return this.config.id; }
+  get name(): string { return this.config.name; }
+  get type(): string { return this.getProviderType(); }
 
   protected getClient(): OpenAI {
     if (!this.client) {
       this.client = new OpenAI({
-        apiKey: this.config.apiKey || process.env.OPENAI_API_KEY,
+        apiKey: this.config.apiKey,
         baseURL: this.config.baseUrl,
         organization: this.config.organizationId,
-        // No client-level timeout - per-call AbortControllers handle deadlines
       });
     }
     return this.client;
@@ -58,24 +43,12 @@ export abstract class BaseAIProvider implements AIProvider {
   protected extractAnswer(content: string, reasoning?: string): string {
     if (content?.trim()) {
       const trimmed = content.trim();
-
-      // If the content already starts with JSON, use it as-is.
-      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-        return trimmed;
-      }
-
-      // Otherwise try to lift a balanced JSON span out of surrounding prose.
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) return trimmed;
       const span = extractBalancedJsonSpan(trimmed);
       if (span) return span.trim();
-
       return trimmed;
     }
-
-    // Fallback to reasoning content when the answer field is empty
-    if (reasoning?.trim()) {
-      return reasoning.trim();
-    }
-
+    if (reasoning?.trim()) return reasoning.trim();
     return "";
   }
 
@@ -89,28 +62,19 @@ export abstract class BaseAIProvider implements AIProvider {
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const completion = await this.createChatCompletion(modelId, {
-        ...options,
-        modelId,
-      }, controller);
-
+      const completion = await this.createChatCompletion(modelId, { ...options, modelId }, controller);
       clearTimeout(timeoutId);
 
       const choice = completion.choices[0];
       const content = choice?.message?.content ?? "";
       const reasoning = (choice?.message as unknown as { reasoning_content?: string })?.reasoning_content ?? "";
-
       const answer = this.extractAnswer(content, reasoning);
 
-      if (!answer) {
-        throw new Error("Empty response from AI");
-      }
+      if (!answer) throw new Error("Empty response from AI");
       return answer;
     } catch (err) {
       clearTimeout(timeoutId);
-      if (isAbortLike(err)) {
-        throw new Error(`AI request timed out after ${timeoutMs}ms (model: ${modelId})`);
-      }
+      if (isAbortLike(err)) throw new Error(`AI request timed out after ${timeoutMs}ms (model: ${modelId})`);
       throw err;
     }
   }
@@ -118,37 +82,26 @@ export abstract class BaseAIProvider implements AIProvider {
   async chatCompletionWithModel(modelId: string, options: AIChatOptions): Promise<string> {
     this.validateConfigOrThrow();
     const model = this.getModels().find(m => m.id === modelId);
-    if (!model) {
-      throw new Error(`Model ${modelId} not found in provider ${this.config.id}`);
-    }
+    if (!model) throw new Error(`Model ${modelId} not found in provider ${this.config.id}`);
 
     const timeoutMs = options.timeoutMs ?? (model?.speedTier === "fast" || model?.speedTier === "fastest" ? 60_000 : 120_000);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
     try {
-      const completion = await this.createChatCompletion(modelId, {
-        ...options,
-        modelId,
-      }, controller);
-
+      const completion = await this.createChatCompletion(modelId, { ...options, modelId }, controller);
       clearTimeout(timeoutId);
 
       const choice = completion.choices[0];
       const content = choice?.message?.content ?? "";
       const reasoning = (choice?.message as unknown as { reasoning_content?: string })?.reasoning_content ?? "";
-
       const answer = this.extractAnswer(content, reasoning);
 
-      if (!answer) {
-        throw new Error("Empty response from AI");
-      }
+      if (!answer) throw new Error("Empty response from AI");
       return answer;
     } catch (err) {
       clearTimeout(timeoutId);
-      if (isAbortLike(err)) {
-        throw new Error(`AI request timed out after ${timeoutMs}ms (model: ${modelId})`);
-      }
+      if (isAbortLike(err)) throw new Error(`AI request timed out after ${timeoutMs}ms (model: ${modelId})`);
       throw err;
     }
   }
@@ -172,13 +125,10 @@ export abstract class BaseAIProvider implements AIProvider {
       const choice = chunk.choices[0];
       if (!choice) continue;
       const delta = choice.delta;
-      if (delta.content) {
-        yield delta.content;
-      } else {
+      if (delta.content) yield delta.content;
+      else {
         const r = (delta as unknown as { reasoning_content?: string }).reasoning_content;
-        if (r) {
-          yield r;
-        }
+        if (r) yield r;
       }
     }
   }
@@ -187,32 +137,18 @@ export abstract class BaseAIProvider implements AIProvider {
 
   validateConfig(): { valid: boolean; errors: string[] } {
     const errors: string[] = [];
-
-    if (!this.config.apiKey && !process.env.OPENAI_API_KEY && !process.env.NVIDIA_API_KEY && !process.env.ANTHROPIC_API_KEY) {
-      errors.push("No API key configured for provider");
-    }
-
-    if (this.config.models.length === 0) {
-      errors.push("No models configured for provider");
-    }
-
-    if (this.config.enabled === false) {
-      errors.push("Provider is disabled");
-    }
-
+    if (!this.config.apiKey) errors.push("No API key configured for provider");
+    if (this.config.models.length === 0) errors.push("No models configured for provider");
+    if (this.config.enabled === false) errors.push("Provider is disabled");
     return { valid: errors.length === 0, errors };
   }
 
   protected validateConfigOrThrow(): void {
     const { valid, errors } = this.validateConfig();
-    if (!valid) {
-      throw new Error(`Provider ${this.config.id} configuration invalid: ${errors.join(", ")}`);
-    }
+    if (!valid) throw new Error(`Provider ${this.config.id} configuration invalid: ${errors.join(", ")}`);
   }
 
-  isAvailable(): boolean {
-    return this.validateConfig().valid;
-  }
+  isAvailable(): boolean { return this.validateConfig().valid; }
 
   async chatCompletionWithFallback(
     options: AIChatOptions,
@@ -224,39 +160,21 @@ export abstract class BaseAIProvider implements AIProvider {
 
     let lastErr: Error | null = null;
 
-    // Try primary model first
     try {
       return await this.chatCompletionWithModel(primaryModel, options);
     } catch (err) {
-      if (isAbortLike(err)) {
-        // fall through to fallback
-      } else if (err instanceof Error && err.message.includes("Empty response")) {
-        // try once more
-        try {
-          return await this.chatCompletionWithModel(primaryModel, options);
-        } catch {
-          // fall through
-        }
-      } else {
-        // other errors, proceed to fallback
-      }
+      if (isAbortLike(err)) { /* fall through */ }
+      else if (err instanceof Error && err.message.includes("Empty response")) {
+        try { return await this.chatCompletionWithModel(primaryModel, options); } catch { /* fall through */ }
+      } else { /* fall through */ }
     }
 
-    // Try fallback models
     for (const modelKey of fallbackModels) {
       try {
-        return await this.chatCompletionWithModel(modelKey, {
-          ...options,
-          timeoutMs: 60_000,
-        });
+        return await this.chatCompletionWithModel(modelKey, { ...options, timeoutMs: 60_000 });
       } catch (err) {
-        if (isAbortLike(err)) {
-          break; // Try next model
-        }
-        if (err instanceof Error && err.message.includes("Empty response")) {
-          continue; // Try next model
-        }
-        // Other errors, try next model
+        if (isAbortLike(err)) break;
+        if (err instanceof Error && err.message.includes("Empty response")) continue;
       }
     }
 
@@ -264,7 +182,6 @@ export abstract class BaseAIProvider implements AIProvider {
   }
 
   protected getFallbackChain(options: AIChatOptions): string[] {
-    // Default fallback - can be overridden by subclasses
     return this.getModels()
       .filter(m => m.id !== this.selectModelForTask({ ...options, taskType: undefined }))
       .map(m => m.id);
