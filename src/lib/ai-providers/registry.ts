@@ -18,7 +18,7 @@ const PROVIDER_FACTORIES: Record<string, ProviderFactory> = {
     // Default to OpenAI-compatible for custom providers
     return new (require("./openai").OpenAIProvider)(config);
   },
-};
+} as const;
 
 export class ProviderRegistryImpl implements ProviderRegistry {
   private providers: Map<string, AIProvider> = new Map();

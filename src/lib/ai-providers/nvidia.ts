@@ -3,6 +3,7 @@
 // Supports NVIDIA Nemotron models via NIM API
 // ---------------------------------------------------------------------------
 
+import OpenAI from "openai";
 import { BaseAIProvider } from "./base";
 import { AIProviderConfig, AIModel, AIChatOptions } from "./types";
 import { extractBalancedJsonSpan } from "../ai-json";

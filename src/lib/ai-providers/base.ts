@@ -9,8 +9,8 @@ import {
   AIModel,
   AIChatOptions,
   AIMessage,
-  extractBalancedJsonSpan,
 } from "./types";
+import { extractBalancedJsonSpan } from "../ai-json";
 import { isAbortLike } from "../ai-client";
 
 export abstract class BaseAIProvider implements AIProvider {
@@ -91,7 +91,7 @@ export abstract class BaseAIProvider implements AIProvider {
     try {
       const completion = await this.createChatCompletion(modelId, {
         ...options,
-        model: modelId,
+        modelId,
       }, controller);
 
       clearTimeout(timeoutId);
@@ -129,7 +129,7 @@ export abstract class BaseAIProvider implements AIProvider {
     try {
       const completion = await this.createChatCompletion(modelId, {
         ...options,
-        model: modelId,
+        modelId,
       }, controller);
 
       clearTimeout(timeoutId);

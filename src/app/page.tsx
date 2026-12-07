@@ -268,7 +268,7 @@ export default function Home() {
     if (hash.startsWith("s=")) {
       const payload = decodeShare(hash.slice(2));
       if (payload?.c) {
-        const lang = (payload.l && KNOWN_LANGS.has(payload.l)
+        const lang = (typeof payload.l === "string" && KNOWN_LANGS.has(payload.l)
           ? payload.l
           : "javascript") as Language;
         setLanguage(lang);
@@ -287,7 +287,7 @@ export default function Home() {
       if (saved) {
         const payload = JSON.parse(saved) as { l?: string; c?: string };
         if (payload.c && typeof payload.c === "string") {
-          const lang = (payload.l && KNOWN_LANGS.has(payload.l)
+          const lang = (typeof payload.l === "string" && KNOWN_LANGS.has(payload.l)
             ? payload.l
             : "javascript") as Language;
           setLanguage(lang);
