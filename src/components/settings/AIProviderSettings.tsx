@@ -30,64 +30,6 @@ import {
   Loader2,
   X,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
-
-interface AIProvider {
-  id: string;
-  name: string;
-  type: string;
-  models: AIModel[];
-  defaultModel: string;
-  available: boolean;
-}
-
-interface AIModel {
-  id: string;
-  name: string;
-  contextWindow: number;
-  supportsJsonMode: boolean;
-  speedTier: string;
-  maxTokens: number;
-  inputCostPer1k?: number;
-  outputCostPer1k?: number;
-}
-
-interface AIProviderConfig {
-  id: string;
-  name: string;
-  type: "openai" | "anthropic" | "nvidia" | "azure" | "custom";
-  apiKey: string;
-  baseUrl?: string;
-  organizationId?: string;
-  models?: any[];
-  defaultModel?: string;
-  enabled?: boolean;
-}
-
-interface UserAIConfig {
-  providers: Record<string, any>;
-  defaultProviderId?: string;
-  preferences?: {
-    preferSpeed?: boolean;
-    preferQuality?: boolean;
-    maxCostPerRequest?: number;
-    preferredModels?: string[];
-  };
-}
-
-const PROVIDER_TEMPLATES = {
-  openai: { name: "OpenAI", type: "openai", baseUrl: "https://api.openai.com/v1", icon: Brain },
-  anthropic: { name: "Anthropic", type: "anthropic", baseUrl: "https://api.anthropic.com", icon: Zap },
-  nvidia: { name: "NVIDIA NIM", type: "nvidia", baseUrl: "https://integrate.api.nvidia.com/v1", icon: Shield },
-  custom: { name: "Custom OpenAI-compatible", type: "custom", baseUrl: "", icon: Settings },
-};
-
-const typeDescriptions: Record<string, string> = {
-  openai: "GPT-4o, GPT-4o-mini, GPT-4 Turbo. Best for general coding tasks.",
-  anthropic: "Claude 3.5 Sonnet/Haiku. Excellent for complex reasoning.",
-  nvidia: "GLM, Nemotron models. Free tier available, great for code.",
-  custom: "Any OpenAI-compatible API (local LLMs, proxies, etc.)",
-};
 
 interface AIProvider {
   id: string;
@@ -398,9 +340,9 @@ export function AIProviderSettings() {
                 Add your first provider
               </Button>
             </div>
-          ) : providers.length > 0 && (
+          ) : (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {providers.map((provider: any) => (
+              {providers.map((provider) => (
                 <ProviderCard
                   key={provider.id}
                   provider={provider}
@@ -473,7 +415,7 @@ export function AIProviderSettings() {
             {Object.entries(PROVIDER_TEMPLATES).map(([key, template]) => {
               const Icon = template.icon;
               return (
-                <Card key={key} className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => startAddProvider(key)}>
+                <Card key={key} className="hover:shadow-md transition-shadow cursor-pointer" onClick={() => startAddProvider(key as keyof typeof PROVIDER_TEMPLATES)}>
                   <CardContent className="flex flex-col items-center text-center p-6">
                     <Icon className="h-12 w-12 text-emerald-600 mb-4" />
                     <h3 className="font-semibold text-lg">{template.name}</h3>
@@ -506,7 +448,7 @@ function ProviderCard({
   onEdit: (provider: any) => void;
   onDelete: (id: string) => void;
   onTest: (id: string) => void;
-  testing: string | null;
+  testing: string | null | boolean;
 }) {
   const { toast } = useToast();
 
@@ -573,12 +515,5 @@ function ProviderCard({
     </Card>
   );
 }
-
-const typeDescriptions: Record<string, string> = {
-  openai: "GPT-4o, GPT-4o-mini, GPT-4 Turbo. Best for general coding tasks.",
-  anthropic: "Claude 3.5 Sonnet/Haiku. Excellent for complex reasoning.",
-  nvidia: "GLM, Nemotron models. Free tier available, great for code.",
-  custom: "Any OpenAI-compatible API (local LLMs, proxies, etc.)",
-};
 
 export default AIProviderSettings;

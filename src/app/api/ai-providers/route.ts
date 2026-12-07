@@ -7,20 +7,23 @@ export const runtime = "nodejs";
 export async function GET(req: NextRequest) {
   try {
     const registry = getProviderRegistry();
-    const providers = registry.getAllProviders().map(p => ({
-      id: p.id,
-      name: p.name,
-      type: p.type,
-      models: p.getModels(),
-      defaultModel: p.getDefaultModel(),
-      available: p.isAvailable(),
-      config: {
+    const providers = registry.getAllProviders().map((p) => {
+      const cfg = {
         id: p.id,
         name: p.name,
         type: p.type,
         baseUrl: (p as any).config?.baseUrl,
         enabled: true,
-      },
+      };
+      return {
+        id: p.id,
+        name: p.name,
+        type: p.type,
+        models: p.getModels(),
+        defaultModel: p.getDefaultModel(),
+        available: p.isAvailable(),
+        config: cfg,
+      };
     });
 
     const config = registry.getUserConfig();
@@ -40,7 +43,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { 
+    const body = (await req.json()) as {
       action: "add" | "update" | "delete" | "set-default" | "test";
       providerId?: string;
       config?: AIProviderConfig;
@@ -62,8 +65,8 @@ export async function POST(req: NextRequest) {
         }
 
         const provider = registry.registerProviderConfig(body.config);
-        return NextResponse.json({ 
-          success: true, 
+        return NextResponse.json({
+          success: true,
           provider: {
             id: provider.id,
             name: provider.name,
@@ -71,7 +74,7 @@ export async function POST(req: NextRequest) {
             models: provider.getModels(),
             defaultModel: provider.getDefaultModel(),
             available: provider.isAvailable(),
-          }
+          },
         });
       }
 
@@ -97,7 +100,7 @@ export async function POST(req: NextRequest) {
             models: provider.getModels(),
             defaultModel: provider.getDefaultModel(),
             available: provider.isAvailable(),
-          }
+          },
         });
       }
 
@@ -125,12 +128,12 @@ export async function POST(req: NextRequest) {
         if (!provider) {
           return NextResponse.json({ error: "Provider not found" }, { status: 404 });
         }
-        
+
         if (!provider.isAvailable()) {
-          return NextResponse.json({ 
-            success: false, 
-            error: "Provider not available - check configuration" 
-          }, { status: 400 });
+          return NextResponse.json(
+            { success: false, error: "Provider not available - check configuration" },
+            { status: 400 },
+          );
         }
 
         try {
@@ -140,16 +143,16 @@ export async function POST(req: NextRequest) {
             temperature: 0,
             timeoutMs: 10_000,
           });
-          return NextResponse.json({ 
-            success: true, 
+          return NextResponse.json({
+            success: true,
             response: result,
-            model: provider.getDefaultModel()
+            model: provider.getDefaultModel(),
           });
         } catch (err) {
-          return NextResponse.json({ 
-            success: false, 
-            error: err instanceof Error ? err.message : "Test failed" 
-          }, { status: 500 });
+          return NextResponse.json(
+            { success: false, error: err instanceof Error ? err.message : "Test failed" },
+            { status: 500 },
+          );
         }
       }
 
@@ -186,12 +189,10 @@ export async function PUT(req: NextRequest) {
         models: provider.getModels(),
         defaultModel: provider.getDefaultModel(),
         available: provider.isAvailable(),
-      }
+      },
     });
   } catch (err) {
     console.error("ai-providers PUT error:", err);
     return NextResponse.json({ error: "Failed to update provider" }, { status: 500 });
   }
 }
-
-import type { AIProviderConfig } from "@/lib/ai-providers/types";

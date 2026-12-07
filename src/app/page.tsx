@@ -86,6 +86,7 @@ import {
   Wand2,
   Table2,
   Flag,
+  Settings,
 } from "lucide-react";
 import {
   Dialog,
