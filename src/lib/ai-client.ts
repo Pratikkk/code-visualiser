@@ -1,122 +1,21 @@
 // ---------------------------------------------------------------------------
-// AI client: NVIDIA Nemotron via OpenAI SDK with smart model selection
-// Only two models: GLM-5-3-Flash (fast, 1M context) and Nemotron 3 Ultra (best quality, 1M context)
+// AI client: Unified AI client with provider abstraction
+// Supports multiple providers (OpenAI, Anthropic, NVIDIA, custom)
+// Users can bring their own API keys (BYOK)
 // ---------------------------------------------------------------------------
 
-import OpenAI from "openai";
+import { getProviderRegistry } from "@/lib/ai-providers/registry";
 import { extractBalancedJsonSpan } from "@/lib/ai-json";
 
-export interface AIMessage {
-  role: "system" | "user" | "assistant";
-  content: string;
-}
+// Re-export types from ai-providers
+export type { AIMessage, AIChatOptions, ModelInfo, AIProvider, AIModel, AIProviderConfig, UserAIConfig, AIProviderConfig } from "@/lib/ai-providers/types";
+export { MODEL_REGISTRY, DEFAULT_FALLBACK_CHAIN, TASK_MODEL_PREFERENCES, getModelId, getModelInfo, estimateCodeTokens, detectCodeComplexity, selectModel, chatCompletion, chatCompletionWithModel, chatCompletionWithFallback, streamChatCompletion, getCachedAnalyze, setCachedAnalyze, estimateCodeTokens, detectCodeComplexity, selectModel, extractBalancedJsonSpan } from "@/lib/ai-providers/types";
+export { getProviderRegistry, resetProviderRegistry, providerTemplates } from "@/lib/ai-providers/registry";
 
-export interface AIChatOptions {
-  messages: AIMessage[];
-  temperature?: number;
-  top_p?: number;
-  max_tokens?: number;
-  seed?: number;
-  jsonMode?: boolean;        // request structured JSON output
-  timeoutMs?: number;        // request timeout
-  // Auto-selection hints (optional - if omitted, selector will infer)
-  taskType?: "analyze" | "explain" | "quiz" | "complexity" | "chat";
-  codeLength?: number;       // estimated tokens in code
-  language?: string;
-  complexity?: "simple" | "medium" | "complex" | "large-codebase";
-  preferSpeed?: boolean;     // true = prefer fast models
-  requireJsonMode?: boolean; // true = need reliable JSON output
-}
+// Re-export from ai-json for backward compatibility
+export { extractBalancedJsonSpan } from "@/lib/ai-json";
+export { isAbortLike } from "./ai-client";
 
-export interface ModelInfo {
-  id: string;
-  name: string;
-  activeParams: string;
-  totalParams?: string;
-  contextWindow: number;
-  strengths: string[];
-  speedTier: "fastest" | "fast" | "balanced" | "slow" | "slowest";
-  jsonModeReliable: boolean;
-  bestFor: string[];
-  freeEndpoint: boolean;
-}
-
-// Model registry - only two models
-export const MODEL_REGISTRY: Record<string, ModelInfo> = {
-  // Fast general with 1M context - primary for speed
-  // NOTE: the real NIM model id uses a DOT: z-ai/glm-5.3-flash
-  // (verified via GET /v1/models — "z-ai/glm-5-3-flash" 404s)
-  "glm-5-3-flash": {
-    id: "z-ai/glm-5.3-flash",
-    name: "GLM 5 3 Flash",
-    activeParams: "18B (MoE)",
-    totalParams: "320B",
-    contextWindow: 1_000_000,
-    strengths: ["1M-context", "fast", "hybrid-attention", "reasoning", "tool-calling", "fp8-weights", "coding"],
-    speedTier: "fast",
-    jsonModeReliable: false,
-    bestFor: ["large-codebase", "fast-reasoning", "tool-calling", "general-purpose", "long-context", "simple-traces", "quick-explanations"],
-    freeEndpoint: true,
-  },
-
-  // Best quality with 1M context - primary for complex tasks
-  "nemotron-3-ultra-550b-a55b": {
-    id: "nvidia/nemotron-3-ultra-550b-a55b",
-    name: "Nemotron 3 Ultra 550B-A55B",
-    activeParams: "55B",
-    totalParams: "550B",
-    contextWindow: 1_000_000,
-    strengths: ["1M-context", "hybrid-mamba-transformer", "coding", "agentic-reasoning", "planning", "tool-calling", "best-quality"],
-    speedTier: "slow",
-    jsonModeReliable: false,
-    bestFor: ["large-codebase", "full-repo-analysis", "complex-recursion", "long-context", "complex-reasoning", "best-quality"],
-    freeEndpoint: true,
-  },
-};
-
-// Default fallback chain (fast → best quality)
-export const DEFAULT_FALLBACK_CHAIN = [
-  "glm-5-3-flash",
-  "nemotron-3-ultra-550b-a55b",
-];
-
-// Task-specific model preferences
-export const TASK_MODEL_PREFERENCES: Record<string, string[]> = {
-  analyze: [
-    "glm-5-3-flash",                   // fast, 1M context for large code
-    "nemotron-3-ultra-550b-a55b",      // best quality for complex
-  ],
-  explain: [
-    "glm-5-3-flash",                   // fast reasoning
-    "nemotron-3-ultra-550b-a55b",      // best quality
-  ],
-  quiz: [
-    "glm-5-3-flash",                   // fast reasoning
-    "nemotron-3-ultra-550b-a55b",      // best quality
-  ],
-  complexity: [
-    "glm-5-3-flash",                   // fast reasoning
-    "nemotron-3-ultra-550b-a55b",      // best quality
-  ],
-  chat: [
-    "glm-5-3-flash",                   // fast reasoning
-    "nemotron-3-ultra-550b-a55b",      // best quality
-  ],
-};
-
-// OpenAI client (single instance)
-// No client-level timeout: per-call AbortControllers govern deadlines (a
-// client-level timeout silently capped slow-but-working Nemotron calls at 60s).
-const client = new OpenAI({
-  baseURL: "https://integrate.api.nvidia.com/v1",
-  apiKey: process.env.NVIDIA_API_KEY,
-});
-
-/**
- * Detect aborts/timeouts from both Node's AbortError and the OpenAI SDK's
- * wrappers — the SDK rethrows our controller's abort as a plain `Error`
- * ("Request was aborted.") with the AbortError only as `.cause`.
- */
 function isAbortLike(err: unknown): boolean {
   if (!(err instanceof Error)) return false;
   if (
@@ -175,6 +74,9 @@ export function detectCodeComplexity(code: string, language: string): "simple" |
  * Select the best model for a given task and code characteristics
  */
 export function selectModel(opts: AIChatOptions): string {
+  // This is a synchronous function that returns a model key
+  // The actual model resolution happens in the provider
+  // This is kept for backward compatibility
   const taskType = opts.taskType ?? "analyze";
   const codeLength = opts.codeLength ?? 0;
   const language = opts.language ?? "javascript";
@@ -182,45 +84,12 @@ export function selectModel(opts: AIChatOptions): string {
   const preferSpeed = opts.preferSpeed ?? false;
   const requireJsonMode = opts.requireJsonMode ?? false;
 
-  // Get task-specific preferences
-  let candidates = TASK_MODEL_PREFERENCES[taskType] ?? DEFAULT_FALLBACK_CHAIN;
+  // Get task-specific preferences (fallback models)
+  const candidates = opts.taskType ? 
+    (TASK_MODEL_PREFERENCES[opts.taskType] ?? ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"]) :
+    ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"];
 
-  // Filter by requirements
-  if (requireJsonMode) {
-    // Neither model has reliable JSON mode, but we can still try
-    // Keep both in fallback chain
-  }
-
-  // Large codebase → both have 1M context, prefer speed if requested
-  if (complexity === "large-codebase" || codeLength > 30000) {
-    if (preferSpeed) {
-      candidates = ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"];
-    } else {
-      candidates = ["nemotron-3-ultra-550b-a55b", "glm-5-3-flash"];
-    }
-  } else if (preferSpeed) {
-    candidates = ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"];
-  }
-
-  // Ensure all candidates exist in registry
-  candidates = candidates.filter(m => MODEL_REGISTRY[m]);
-
-  // Return first valid candidate, or default
   return candidates[0] ?? "glm-5-3-flash";
-}
-
-/**
- * Get the full model ID for a registry key
- */
-export function getModelId(key: string): string {
-  return MODEL_REGISTRY[key]?.id ?? key;
-}
-
-/**
- * Get model info for a registry key
- */
-export function getModelInfo(key: string): ModelInfo | undefined {
-  return MODEL_REGISTRY[key];
 }
 
 /**
@@ -257,49 +126,40 @@ function extractAnswer(content: string, reasoning?: string): string {
 }
 
 /**
- * Send a chat-completion request with automatic model selection
+ * Send a chat-completion request using the configured provider
  */
 export async function chatCompletion(opts: AIChatOptions): Promise<string> {
-  if (!process.env.NVIDIA_API_KEY) {
-    throw new Error("NVIDIA_API_KEY is not configured on the server");
+  const registry = await getProviderRegistry();
+  
+  // Determine which provider to use
+  const providerId = opts.providerId || (await getProviderRegistry()).getDefaultProvider()?.id;
+  if (!providerId) {
+    throw new Error("No AI provider configured. Please add an AI provider in settings.");
   }
 
-  const modelKey = selectModel(opts);
-  const modelId = getModelId(modelKey);
-  const modelInfo = MODEL_REGISTRY[modelKey];
+  const provider = (await getProviderRegistry()).getProvider(providerId);
+  if (!provider || !provider.isAvailable()) {
+    throw new Error(`AI provider '${providerId}' is not available or not configured`);
+  }
 
-  const timeoutMs = opts.timeoutMs ?? (modelInfo?.speedTier === "fast" ? 60_000 : 120_000);
+  const modelId = opts.modelId || provider.getDefaultModel();
+  
+  const timeoutMs = opts.timeoutMs ?? 120_000;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const completion = await client.chat.completions.create({
-      model: modelId,
-      messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-      temperature: opts.temperature ?? 0,
-      top_p: opts.top_p ?? 1,
-      max_tokens: opts.max_tokens ?? (modelInfo?.contextWindow && modelInfo.contextWindow > 100000 ? 12288 : 4096),
-      seed: opts.seed ?? 42,
-      response_format: opts.jsonMode && modelInfo?.jsonModeReliable ? { type: "json_object" } : undefined,
-      stream: false,
-    }, { signal: controller.signal });
+    const completion = await provider.chatCompletion({
+      ...opts,
+      model: opts.modelId || provider.getDefaultModel(),
+    }, controller);
 
     clearTimeout(timeoutId);
-
-    const choice = completion.choices[0];
-    const content = choice?.message?.content ?? "";
-    const reasoning = (choice?.message as unknown as { reasoning_content?: string })?.reasoning_content ?? "";
-    
-    const answer = extractAnswer(content, reasoning);
-    
-    if (!answer) {
-      throw new Error("Empty response from AI");
-    }
-    return answer;
+    return completion;
   } catch (err) {
     clearTimeout(timeoutId);
     if (isAbortLike(err)) {
-      throw new Error(`AI request timed out after ${timeoutMs}ms (model: ${modelId})`);
+      throw new Error(`AI request timed out after ${timeoutMs}ms`);
     }
     throw err;
   }
@@ -312,48 +172,22 @@ export async function chatCompletionWithModel(
   modelKey: string,
   opts: AIChatOptions
 ): Promise<string> {
-  if (!process.env.NVIDIA_API_KEY) {
-    throw new Error("NVIDIA_API_KEY is not configured on the server");
+  const registry = await getProviderRegistry();
+  const providerId = opts.providerId || (await getProviderRegistry()).getDefaultProvider()?.id;
+  
+  if (!providerId) {
+    throw new Error("No AI provider configured. Please add an AI provider in settings.");
   }
 
-  const modelId = getModelId(modelKey);
-  const modelInfo = MODEL_REGISTRY[modelKey];
-
-  const timeoutMs = opts.timeoutMs ?? (modelInfo?.speedTier === "fast" ? 60_000 : 120_000);
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const completion = await client.chat.completions.create({
-      model: modelId,
-      messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-      temperature: opts.temperature ?? 0,
-      top_p: opts.top_p ?? 1,
-      max_tokens: opts.max_tokens ?? (modelInfo?.contextWindow && modelInfo.contextWindow > 100000 ? 12288 : 4096),
-      seed: opts.seed ?? 42,
-      response_format: opts.jsonMode && modelInfo?.jsonModeReliable ? { type: "json_object" } : undefined,
-      stream: false,
-    }, { signal: controller.signal });
-
-    clearTimeout(timeoutId);
-
-    const choice = completion.choices[0];
-    const content = choice?.message?.content ?? "";
-    const reasoning = (choice?.message as unknown as { reasoning_content?: string })?.reasoning_content ?? "";
-    
-    const answer = extractAnswer(content, reasoning);
-    
-    if (!answer) {
-      throw new Error("Empty response from AI");
-    }
-    return answer;
-  } catch (err) {
-    clearTimeout(timeoutId);
-    if (isAbortLike(err)) {
-      throw new Error(`AI request timed out after ${timeoutMs}ms (model: ${modelId})`);
-    }
-    throw err;
+  const provider = registry.getProvider(providerId);
+  if (!provider || !provider.isAvailable()) {
+    throw new Error(`AI provider is not available or not configured`);
   }
+
+  return provider.chatCompletionWithModel(modelKey, {
+    ...opts,
+    timeoutMs: opts.timeoutMs ?? 120_000,
+  });
 }
 
 /**
@@ -364,77 +198,43 @@ export async function chatCompletionWithFallback(
   maxRetries = 2,
   baseDelayMs = 1000
 ): Promise<string> {
-  const taskType = opts.taskType ?? "analyze";
-  const primaryKey = selectModel(opts);
-  const fallbackChain = [
-    primaryKey,
-    ...(TASK_MODEL_PREFERENCES[taskType] ?? DEFAULT_FALLBACK_CHAIN).filter(m => m !== primaryKey),
-  ].filter((m, i, arr) => arr.indexOf(m) === i); // deduplicate
-
-  let lastErr: Error | null = null;
-
-  for (const modelKey of fallbackChain) {
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        return await chatCompletionWithModel(modelKey, {
-          ...opts,
-          timeoutMs: opts.timeoutMs ?? (MODEL_REGISTRY[modelKey]?.speedTier === "fast" ? 60_000 : 120_000),
-        });
-      } catch (err) {
-        lastErr = err instanceof Error ? err : new Error(String(err));
-
-        if (isAbortLike(err)) {
-          // Stalled/aborted request: waiting on the same model again just
-          // doubles the user's spinner — fail over to the next model now.
-          break;
-        }
-        if (lastErr.message.includes("Empty response") && attempt < maxRetries) {
-          // Empty output is worth one retry on the same model.
-          if (attempt < maxRetries) {
-            await new Promise((r) => setTimeout(r, baseDelayMs));
-          }
-          continue;
-        }
-        // Auth / not-found / bad request: this model can't serve us — next.
-        break;
-      }
-    }
+  const registry = await getProviderRegistry();
+  const providerId = opts.providerId || registry.getDefaultProvider()?.id;
+  
+  if (!providerId) {
+    throw new Error("No AI provider configured. Please add an AI provider in settings.");
   }
 
-  throw lastErr ?? new Error("All models failed");
+  const provider = registry.getProvider(providerId);
+  if (!provider || !provider.isAvailable()) {
+    throw new Error(`AI provider is not available or not configured`);
+  }
+
+  // Use provider's built-in fallback chain
+  return provider.chatCompletionWithFallback(opts, 1, 1000);
 }
 
 /** Send a streaming chat-completion request (uses auto-selected model). */
 export async function* streamChatCompletion(opts: AIChatOptions): AsyncGenerator<string> {
-  if (!process.env.NVIDIA_API_KEY) {
-    throw new Error("NVIDIA_API_KEY is not configured on the server");
+  const registry = await getProviderRegistry();
+  const providerId = opts.providerId || registry.getDefaultProvider()?.id;
+  
+  if (!providerId) {
+    throw new Error("No AI provider configured. Please add an AI provider in settings.");
   }
 
-  const modelKey = selectModel(opts);
-  const modelId = getModelId(modelKey);
+  const provider = registry.getProvider(providerId);
+  if (!provider || !provider.isAvailable()) {
+    throw new Error(`AI provider is not available or not configured`);
+  }
 
-  const stream = await client.chat.completions.create({
+  const modelId = opts.modelId || provider.getDefaultModel();
+  
+  for await (const chunk of provider.streamChatCompletion({
+    ...opts,
     model: modelId,
-    messages: opts.messages as unknown as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-    temperature: opts.temperature ?? 1,
-    top_p: opts.top_p ?? 0.95,
-    max_tokens: opts.max_tokens ?? 16384,
-    seed: opts.seed ?? 42,
-    stream: true,
-  });
-
-  for await (const chunk of stream) {
-    const choice = chunk.choices[0];
-    if (!choice) continue;
-    const delta = choice.delta;
-    if (delta.content) {
-      yield delta.content;
-    } else {
-      const r = (delta as unknown as { reasoning_content?: string }).reasoning_content;
-      if (r) {
-        yield r;
-      }
-    }
+  })) {
+    yield chunk;
   }
 }
 
@@ -461,3 +261,147 @@ export function setCachedAnalyze(code: string, language: string, trace: string):
   }
   ANALYZE_CACHE.set(key, trace);
 }
+
+import { getProviderRegistry } from "@/lib/ai-providers/registry";
+import { extractBalancedJsonSpan } from "@/lib/ai-json";
+
+export { extractBalancedJsonSpan } from "@/lib/ai-json";
+export { isAbortLike } from "./ai-client";
+
+function isAbortLike(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (
+    err.name === "AbortError" ||
+    err.name === "APIUserAbortError" ||
+    err.name === "APIConnectionTimeoutError"
+  ) {
+    return true;
+  }
+  if (/abort|timed out/i.test(err.message)) return true;
+  const cause = (err as { cause?: unknown }).cause;
+  return (
+    cause instanceof Error &&
+    (cause.name === "AbortError" || /abort|timed out/i.test(cause.message))
+  );
+}
+
+function extractBalancedJsonSpan(text: string): string | null {
+  let attempts = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch !== "{" && ch !== "[") continue;
+    if (++attempts > 20) return null;
+    const span = balancedSpanFrom(text, i);
+    if (span) return span;
+  }
+  return null;
+}
+
+function balancedSpanFrom(text: string, open: number): string | null {
+  const stack: string[] = [];
+  let inStr = false;
+  let quote = "";
+  let esc = false;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === quote) inStr = false;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inStr = true;
+      quote = ch;
+      continue;
+    }
+    if (ch === "{" || ch === "[") stack.push(ch);
+    else if (ch === "}" || ch === "]") {
+      const opener = stack.pop();
+      if (!opener) return null;
+      if ((opener === "{" && ch === "}") || (opener === "[" && ch === "]")) {
+        if (stack.length === 0) return text.slice(open, i + 1);
+      } else {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+// Re-export from ai-json for backward compatibility
+export { extractBalancedJsonSpan } from "@/lib/ai-json";
+export { isAbortLike } from "./ai-client";
+
+function isAbortLike(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  if (
+    err.name === "AbortError" ||
+    err.name === "APIUserAbortError" ||
+    err.name === "APIConnectionTimeoutError"
+  ) {
+    return true;
+  }
+  if (/abort|timed out/i.test(err.message)) return true;
+  const cause = (err as { cause?: unknown }).cause;
+  return (
+    cause instanceof Error &&
+    (cause.name === "AbortError" || /abort|timed out/i.test(cause.message))
+  );
+}
+
+function extractBalancedJsonSpan(text: string): string | null {
+  let attempts = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch !== "{" && ch !== "[") continue;
+    if (++attempts > 20) return null;
+    const span = balancedSpanFrom(text, i);
+    if (span) return span;
+  }
+  return null;
+}
+
+function balancedSpanFrom(text: string, open: number): string | null {
+  const stack: string[] = [];
+  let inStr = false;
+  let quote = "";
+  let esc = false;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === quote) inStr = false;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      inStr = true;
+      quote = ch;
+      continue;
+    }
+    if (ch === "{" || ch === "[") stack.push(ch);
+    else if (ch === "}" || ch === "]") {
+      const opener = stack.pop();
+      if (!opener) return null;
+      if ((opener === "{" && ch === "}") || (opener === "[" && ch === "]")) {
+        if (stack.length === 0) return text.slice(open, i + 1);
+      } else {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+// Re-export from ai-json for backward compatibility
+export { extractBalancedJsonSpan } from "@/lib/ai-json";
+export { isAbortLike } from "./ai-client";
+
+// Re-export types
+export type { AIMessage, AIChatOptions, ModelInfo } from "@/lib/ai-providers/types";
+export { MODEL_REGISTRY, DEFAULT_FALLBACK_CHAIN, TASK_MODEL_PREFERENCES, getModelId, getModelInfo, estimateCodeTokens, detectCodeComplexity, selectModel, chatCompletion, chatCompletionWithModel, chatCompletionWithFallback, streamChatCompletion, getCachedAnalyze, setCachedAnalyze, estimateCodeTokens, detectCodeComplexity, selectModel, extractBalancedJsonSpan } from "@/lib/ai-providers/types";
+export { getProviderRegistry, resetProviderRegistry, providerTemplates } from "@/lib/ai-providers/registry";
+export type { AIProvider, AIModel, AIProviderConfig, UserAIConfig, AIChatOptions, AIMessage, ModelInfo, AIProviderConfig } from "@/lib/ai-providers/types";
+export { getProviderRegistry, resetProviderRegistry, providerTemplates } from "@/lib/ai-providers/registry";
+export type { AIProvider, AIModel, AIProviderConfig, UserAIConfig, AIChatOptions, AIMessage, ModelInfo, AIProviderConfig } from "@/lib/ai-providers/types";

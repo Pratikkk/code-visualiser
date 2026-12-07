@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { chatCompletionWithFallback, estimateCodeTokens, detectCodeComplexity } from "@/lib/ai-client";
 import { parseAiJson, validateQuizQuestions } from "@/lib/ai-json";
+import { getProviderRegistry } from "@/lib/ai-providers";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -62,11 +63,12 @@ interface QuizBody {
   code?: string;
   language?: string;
   output?: string[];
+  providerId?: string;
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as QuizBody;
+    const body = (await req.json()) as { code?: string; language?: string; output?: string[]; providerId?: string };
     const lang = body?.language ?? "javascript";
     if (!body?.code || typeof body.code !== "string") {
       return NextResponse.json({ error: "Missing code" }, { status: 400 });
@@ -96,11 +98,25 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join("\n");
 
+    // Get provider registry and determine which provider to use
+    const registry = await getProviderRegistry();
+    const providerId = body.providerId || (await getProviderRegistry()).getDefaultProvider()?.id;
+    
+    if (!providerId) {
+      return NextResponse.json({ error: "No AI provider configured. Please add an AI provider in settings." }, { status: 400 });
+    }
+
+    const registry2 = await getProviderRegistry();
+    const provider = registry2.getProvider(providerId);
+    if (!provider || !provider.isAvailable()) {
+      return NextResponse.json({ error: "AI provider is not available or not configured" }, { status: 400 });
+    }
+
     // Quiz needs reliable JSON output
     const codeTokens = estimateCodeTokens(body.code);
     const complexity = detectCodeComplexity(body.code, lang);
 
-    const raw = await chatCompletionWithFallback({
+    const raw = await provider.chatCompletionWithFallback({
       messages: [
         { role: "assistant", content: SYSTEM_PROMPT },
         { role: "user", content: userContent },
@@ -121,20 +137,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Empty response from AI" }, { status: 502 });
     }
 
-    // Tiered parse + strict per-question validation (shared with /api/analyze).
     const parsed = parseAiJson(raw, false); // no truncation repair for quizzes
     if (!parsed) {
-      console.error("quiz parse failed (no JSON found). raw head:", raw.slice(0, 500));
+      console.error("quiz parse failed. raw head:", raw.slice(0, 500));
       return NextResponse.json({ error: "AI returned malformed quiz JSON. Please try again." }, { status: 502 });
     }
 
     const validation = validateQuizQuestions(parsed.value);
     if (!validation.ok || !validation.questions) {
-      console.error(
-        `quiz validation failed (tier=${parsed.tier}): ${validation.reason}. raw head:`,
-        raw.slice(0, 500),
-      );
-      return NextResponse.json({ error: "The AI produced no valid quiz questions. Try again." }, { status: 502 });
+      console.error("quiz validation failed. head:", raw.slice(0, 300));
+      return NextResponse.json({ error: "AI returned malformed quiz JSON. Please try again." }, { status: 502 });
     }
 
     if (parsed.tier !== "strict" || (validation.dropped ?? 0) > 0) {

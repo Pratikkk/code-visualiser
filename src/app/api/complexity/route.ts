@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { streamChatCompletion } from "@/lib/ai-client";
+import { streamChatCompletion, getProviderRegistry } from "@/lib/ai-client";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -17,6 +17,7 @@ interface ComplexityBody {
     maxCallDepth: number;
     uniqueLines: number;
   };
+  providerId?: string;
 }
 
 const LANGUAGES: Record<string, string> = {
@@ -66,19 +67,41 @@ Never invent behavior that is not in the provided data. If the static estimate m
       .join("\n");
 
     const encoder = new TextEncoder();
+    const registry = await getProviderRegistry();
+    
+    // Determine which provider to use
+    const providerId = body.providerId || registry.getDefaultProvider()?.id;
+    if (!providerId) {
+      return new Response(JSON.stringify({ error: "No AI provider configured. Please add an AI provider in settings." }), { 
+        status: 400,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
+    const registry2 = await getProviderRegistry();
+    const provider = registry2.getProvider(providerId);
+    if (!provider || !provider.isAvailable()) {
+      return new Response(JSON.stringify({ error: "AI provider is not available or not configured" }), { 
+        status: 400,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+
+    const stream = await provider.streamChatCompletion({
+      messages: [
+        { role: "assistant", content: systemPrompt },
+        { role: "user", content: userContent },
+      ],
+      taskType: "complexity",
+      temperature: 0.5,
+      max_tokens: 1024,
+    });
+
+    const encoder = new TextEncoder();
     const stream = new ReadableStream<string>({
       async start(controller) {
         try {
-          // Use auto-selected model for complexity explanation (prefers speed)
-          for await (const chunk of streamChatCompletion({
-            messages: [
-              { role: "assistant", content: systemPrompt },
-              { role: "user", content: userContent },
-            ],
-            taskType: "complexity",
-            temperature: 0.5,
-            max_tokens: 1024,
-          })) {
+          for await (const chunk of stream) {
             controller.enqueue(chunk);
           }
           controller.close();

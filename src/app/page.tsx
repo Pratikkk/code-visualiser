@@ -28,6 +28,7 @@ import { ComplexityPanel } from "@/components/visualizer/ComplexityPanel";
 import { TimelineScrubber } from "@/components/visualizer/TimelineScrubber";
 import { SchemaDesigner } from "@/components/visualizer/SchemaDesigner";
 import { ProgressPanel } from "@/components/visualizer/ProgressPanel";
+import { AIProviderSettings } from "@/components/settings/AIProviderSettings";
 import {
   applyEvents,
   getDailyChallenge,
@@ -1460,7 +1461,7 @@ export default function Home() {
           <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)]">
             <CardContent className="flex min-h-0 flex-1 flex-col px-4 py-4">
               <Tabs value={sideTab} onValueChange={setSideTab} className="flex min-h-0 flex-1 flex-col gap-3">
-                <TabsList className="flex h-9 w-full items-center gap-0.5 overflow-x-auto sm:grid sm:grid-cols-9 sm:overflow-visible">
+                <TabsList className="flex h-9 w-full items-center gap-0.5 overflow-x-auto sm:grid sm:grid-cols-10 sm:overflow-visible">
                   <TabsTrigger value="vars" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Variables">Vars</TabsTrigger>
                   <TabsTrigger value="console" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Console output">Output</TabsTrigger>
                   <TabsTrigger value="memory" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Memory view">Memory</TabsTrigger>
@@ -1470,6 +1471,10 @@ export default function Home() {
                   <TabsTrigger value="quiz" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Quiz mode">Quiz</TabsTrigger>
                   <TabsTrigger value="ai" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="AI tutor">AI Tutor</TabsTrigger>
                   <TabsTrigger value="progress" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Learning progress">Progress</TabsTrigger>
+                  <TabsTrigger value="ai-providers" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="AI Providers">
+                    <Settings className="h-3.5 w-3.5 mr-1" />
+                    AI Providers
+                  </TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="vars" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
@@ -1615,6 +1620,10 @@ export default function Home() {
                     }
                     onLoadChallenge={() => dailyChallenge && loadSample(dailyChallenge.sampleId)}
                   />
+                </TabsContent>
+
+                <TabsContent value="ai-providers" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
+                  <AIProviderSettings />
                 </TabsContent>
               </Tabs>
             </CardContent>

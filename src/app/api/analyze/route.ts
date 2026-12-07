@@ -7,6 +7,7 @@ import {
   detectCodeComplexity
 } from "@/lib/ai-client";
 import { parseAiJson, validateAiTrace, type ParseTier } from "@/lib/ai-json";
+import { getProviderRegistry, providerTemplates } from "@/lib/ai-providers";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -23,7 +24,7 @@ const SYSTEM_PROMPT = `You are a JSON API. Output only valid JSON. No text. No m
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { code?: string; language?: string };
+    const body = (await req.json()) as { code?: string; language?: string; providerId?: string; modelId?: string };
     const lang = body?.language ?? "";
     if (!body?.code || typeof body.code !== "string") {
       return NextResponse.json({ error: "Missing code" }, { status: 400 });
@@ -155,7 +156,7 @@ export async function POST(req: NextRequest) {
         { id: "e13", from: "n11", to: "n12", kind: "main" },
         { id: "e14", from: "n12", to: "n8", kind: "main" },
         { id: "e15", from: "n11", to: "n13", kind: "main" },
-        { id: "e16", from: "n13", to: "n8", kind: "main" },
+        { id: "e15", from: "n13", to: "n8", kind: "main" },
         { id: "e17", from: "n15", to: "n16", kind: "main" },
         { id: "e18", from: "n16", to: "n17", kind: "main", label: "true" },
         { id: "e19", from: "n16", to: "n18", kind: "false", label: "false" },
@@ -210,10 +211,25 @@ export async function POST(req: NextRequest) {
     // stalled model, so worst case ≈ 2× this, not 2×retry×models.
     const timeoutMs = needsLargeContext ? 120_000 : 60_000;
 
+    // Get provider registry and determine which provider/model to use
+    const registry = getProviderRegistry();
+    const providerId = body.providerId || registry.getDefaultProvider()?.id;
+    const modelId = body.modelId;
+    
+    if (!providerId) {
+      return NextResponse.json({ error: "No AI provider configured. Please add an AI provider in settings." }, { status: 400 });
+    }
+
+    const registry2 = getProviderRegistry();
+    const provider = registry2.getProvider(providerId);
+    if (!provider || !provider.isAvailable()) {
+      return NextResponse.json({ error: `AI provider '${providerId}' is not available or not configured` }, { status: 400 });
+    }
+
     // Use fallback chain with auto model selection
     let raw: string;
     try {
-      raw = await chatCompletionWithFallback({
+      const chatOpts: any = {
         messages: [
           { role: "assistant", content: SYSTEM_PROMPT },
           { role: "user", content: userContent },
@@ -228,7 +244,17 @@ export async function POST(req: NextRequest) {
         language: lang,
         complexity,
         preferSpeed: !needsLargeContext,
-      }, 1, 1000); // 1 retry per model, 1s base delay
+      };
+
+      // If specific model requested, use it directly
+      if (modelId) {
+        raw = await provider.chatCompletionWithModel(modelId, {
+          ...chatOpts,
+          max_tokens: maxTokens,
+        });
+      } else {
+        raw = await provider.chatCompletionWithFallback(chatOpts, 1, 1000);
+      }
     } catch (err) {
       console.error("analyze AI error:", err);
       return NextResponse.json({ error: "AI request failed or timed out. Please try again." }, { status: 502 });
