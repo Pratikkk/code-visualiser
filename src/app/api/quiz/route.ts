@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { chatCompletionWithFallback, estimateCodeTokens, detectCodeComplexity } from "@/lib/ai-client";
 import { parseAiJson, validateQuizQuestions } from "@/lib/ai-json";
 import { getProviderRegistry } from "@/lib/ai-providers";
+import { buildAIHeaders } from "@/lib/ai-settings";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -98,16 +99,21 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join("\n");
 
+    // Extract AI config from headers (BYOK)
+    const aiHeaders = buildAIHeaders();
+    const providerId = body.providerId || aiHeaders["x-ai-model"] || "";
+    const modelId = aiHeaders["x-ai-model"] || "";
+
     // Get provider registry and determine which provider to use
     const registry = await getProviderRegistry();
-    const providerId = body.providerId || (await getProviderRegistry()).getDefaultProvider()?.id;
+    const resolvedProviderId = providerId || registry.getDefaultProvider()?.id;
     
-    if (!providerId) {
+    if (!resolvedProviderId) {
       return NextResponse.json({ error: "No AI provider configured. Please add an AI provider in settings." }, { status: 400 });
     }
 
     const registry2 = await getProviderRegistry();
-    const provider = registry2.getProvider(providerId);
+    const provider = registry2.getProvider(resolvedProviderId);
     if (!provider || !provider.isAvailable()) {
       return NextResponse.json({ error: "AI provider is not available or not configured" }, { status: 400 });
     }
@@ -118,7 +124,7 @@ export async function POST(req: NextRequest) {
 
     const raw = await provider.chatCompletionWithFallback({
       messages: [
-        { role: "assistant", content: SYSTEM_PROMPT },
+        { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userContent },
       ],
       temperature: 0.2,
@@ -131,6 +137,7 @@ export async function POST(req: NextRequest) {
       language: lang,
       complexity,
       requireJsonMode: true,  // Critical for quiz format
+      modelId: modelId || undefined,
     }, 1, 1000);
 
     if (!raw.trim()) {

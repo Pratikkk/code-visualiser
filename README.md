@@ -25,13 +25,19 @@ and Ruby are simulated into the same trace format by an LLM and rendered identic
 bun install
 
 # create your local env (never committed — see .gitignore)
-cp .env.example .env.local   # then paste your NVIDIA_API_KEY into .env.local
+cp .env.example .env.local   # then paste your NVIDIA_API_KEY into .env.local (optional)
 
 bun run dev                  # http://localhost:3000
 ```
 
 Get a free key at [build.nvidia.com](https://build.nvidia.com). JavaScript and SQL
 work fully without any key.
+
+**Bring Your Own Key (BYOK):** Click the gear icon (⚙️) in the header to open AI Settings.
+Enter your own OpenAI-compatible API key, base URL, and model. Keys are stored in your
+browser's localStorage only and sent per-request via headers — never persisted server-side.
+Works with NVIDIA NIM, OpenAI, Anthropic, local LLMs (Ollama, LM Studio), or any
+OpenAI-compatible proxy.
 
 ### Environment files
 
@@ -50,7 +56,7 @@ work fully without any key.
 |----------|--------|-------|
 | JavaScript | Native interpreter (browser) | Subset: `let/const/var`, control flow, functions, arrays, `console.log`, `Math.*` |
 | SQL | Native mini-engine (browser) | `CREATE/INSERT/SELECT/UPDATE/DELETE/DROP`, joins, aggregates, constraints |
-| Python, C++, Java, Go, Ruby | AI-simulated trace | Requires `NVIDIA_API_KEY`; results cached in memory |
+| Python, C++, Java, Go, Ruby | AI-simulated trace | Requires an AI key (yours via Settings ⚙️, or server's `NVIDIA_API_KEY`); results cached in memory |
 
 ## Architecture
 
@@ -70,7 +76,7 @@ src/
 └── lib/
     ├── interpreter/             # JS lexer → parser → tracer → flowchart builder
     ├── sql-engine.ts            # in-browser SQL engine with step snapshots
-    ├── ai-client.ts             # NVIDIA NIM client: model selection + failover
+    ├── ai-client.ts             # AI client: provider abstraction + model selection + failover (BYOK ready)
     ├── ai-json.ts               # tiered JSON parser + schema validation
     ├── ai-trace.ts              # AI trace → internal CompileResult adapter
     ├── visual-state.ts          # derived badges + traversed edges per step
@@ -85,6 +91,13 @@ src/
 (dangling edges/steps dropped with counts) → in-memory LRU cache. Two models are
 configured in `src/lib/ai-client.ts`: `z-ai/glm-5.3-flash` (fast, primary) and
 `nvidia/nemotron-3-ultra-550b-a55b` (quality, failover for complex code).
+
+**Bring Your Own Key (BYOK):** Users can configure their own AI provider via the
+Settings dialog (gear icon ⚙️). The app supports NVIDIA NIM, OpenAI, Anthropic,
+and any OpenAI-compatible endpoint (Ollama, LM Studio, custom proxies). Keys are
+stored in browser localStorage only, sent per-request via `x-ai-key`,
+`x-ai-base-url`, `x-ai-model` headers, and never logged or persisted server-side.
+The server's `NVIDIA_API_KEY` serves as an optional fallback.
 
 ## Scripts
 
@@ -111,6 +124,9 @@ configured in `src/lib/ai-client.ts`: `z-ai/glm-5.3-flash` (fast, primary) and
 ## Deployment
 
 `bun run build` produces a standalone server (`.next/standalone`). Provide
-`NVIDIA_API_KEY` through the host's environment/secret manager — the repo must
-never contain real keys. See the git history note: a leaked key was purged from
-history and rotated; treat anything committed before 2026-12-06 as untrusted.
+`NVIDIA_API_KEY` through the host's environment/secret manager as an optional
+server-side fallback — the repo must never contain real keys. Per-user keys flow
+from the browser via headers (set in the Settings dialog), so the server key is
+not required for users who bring their own. See the git history note: a leaked
+key was purged from history and rotated; treat anything committed before
+2026-12-06 as untrusted.

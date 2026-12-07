@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Trophy,
 } from "lucide-react";
+import { buildAIHeaders } from "@/lib/ai-settings";
 
 interface QuizQuestion {
   question: string;
@@ -50,7 +51,7 @@ export function QuizPanel({ code, language, output, onComplete }: Props) {
     try {
       const res = await fetch("/api/quiz", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...buildAIHeaders() },
         body: JSON.stringify({ code, language, output }),
         signal: ctrl.signal,
       });

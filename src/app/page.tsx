@@ -4,12 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { compileAndTrace, CompileResult } from "@/lib/interpreter";
 import { sqlToCompileResult, SqlRunResult } from "@/lib/sql-engine";
 import { aiTraceToResult } from "@/lib/ai-trace";
-import { SAMPLES, LANGUAGES } from "@/lib/samples";
+import { SAMPLES, LANGUAGES, type Language } from "@/lib/samples";
 import { detectLanguage, confidenceLabel } from "@/lib/detect-language";
 import { makePrediction, PredictQuestion } from "@/lib/predict";
 import { buildShareUrl, decodeShare } from "@/lib/share";
 import { buildReportMarkdown, downloadMarkdown } from "@/lib/report";
 import { analyzeComplexity, ComplexityReport } from "@/lib/complexity";
+import { buildAIHeaders } from "@/lib/ai-settings";
 import { computeVisualState } from "@/lib/visual-state";
 import { classifyStepSound, sfx } from "@/lib/sounds";
 import { VarHistory } from "@/components/visualizer/VarHistory";
@@ -100,6 +101,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { AISettingsDialog } from "@/components/visualizer/AISettingsDialog";
 
 const SPEEDS = [
   { value: "900", label: "0.5x" },
@@ -165,6 +167,7 @@ export default function Home() {
   } = useBreakpointHistory();
   const [pausedByBreakpoint, setPausedByBreakpoint] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [schemaOpen, setSchemaOpen] = useState(false);
   const [loop, setLoop] = useState(false);
   const [narrate, setNarrate] = useState(false);
@@ -216,7 +219,7 @@ export default function Home() {
   const flow = result?.flow;
   const currentStep = steps.length > 0 ? steps[Math.min(stepIdx, steps.length - 1)] : null;
 
-  const visualize = useCallback(async (src: string, lang: string) => {
+  const visualize = useCallback(async (src: string, lang: Language) => {
     setAnalyzing(true);
     setAnalyzeError("");
     setStepIdx(0);
@@ -240,7 +243,7 @@ export default function Home() {
         analyzeAbortRef.current = ctrl;
         const res = await fetch("/api/analyze", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...buildAIHeaders() },
           body: JSON.stringify({ code: src, language: lang }),
           signal: ctrl.signal,
         });
@@ -265,8 +268,9 @@ export default function Home() {
     if (hash.startsWith("s=")) {
       const payload = decodeShare(hash.slice(2));
       if (payload?.c) {
-        const lang =
-          typeof payload.l === "string" && KNOWN_LANGS.has(payload.l) ? payload.l : "javascript";
+        const lang = (payload.l && KNOWN_LANGS.has(payload.l)
+          ? payload.l
+          : "javascript") as Language;
         setLanguage(lang);
         setCode(payload.c);
         visualize(payload.c, lang);
@@ -283,8 +287,9 @@ export default function Home() {
       if (saved) {
         const payload = JSON.parse(saved) as { l?: string; c?: string };
         if (payload.c && typeof payload.c === "string") {
-          const lang =
-            typeof payload.l === "string" && KNOWN_LANGS.has(payload.l) ? payload.l : "javascript";
+          const lang = (payload.l && KNOWN_LANGS.has(payload.l)
+            ? payload.l
+            : "javascript") as Language;
           setLanguage(lang);
           setCode(payload.c);
           // visualize the restored draft so the canvas matches the editor
@@ -728,7 +733,7 @@ export default function Home() {
     visualize(sample.code, sample.language);
   };
 
-  const changeLanguage = (lang: string) => {
+  const changeLanguage = (lang: Language) => {
     if (lang === language) return;
     setLanguage(lang);
     const sample = SAMPLES.find((s) => s.language === lang);
@@ -747,7 +752,7 @@ export default function Home() {
   // confident and disagrees with the selector, we switch and tell the user.
   const runVisualize = useCallback(() => {
     const det = detectLanguage(code);
-    const useLang = det.confidence >= 0.45 ? det.language : language;
+    const useLang = (det.confidence >= 0.45 ? det.language : language) as Language;
     if (useLang !== language) {
       setLanguage(useLang);
       toast({
@@ -829,6 +834,16 @@ export default function Home() {
               title="Keyboard shortcuts"
             >
               <HelpCircle className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 text-zinc-500 hover:text-zinc-800"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="AI settings"
+              title="AI settings"
+            >
+              <Settings className="h-4 w-4" />
             </Button>
           </div>
         </div>
@@ -1599,8 +1614,8 @@ export default function Home() {
                     stepDesc={currentStep?.desc}
                     stepIndex={stepIdx}
                     totalSteps={Math.max(steps.length - 1, 0)}
-                    nodeLabel={activeNodeId && flow?.nodes.get(activeNodeId)?.label}
-                    nodeKind={activeNodeId && flow?.nodes.get(activeNodeId)?.kind}
+                    nodeLabel={activeNodeId ? (flow?.nodes.get(activeNodeId)?.label ?? undefined) : undefined}
+                    nodeKind={activeNodeId ? (flow?.nodes.get(activeNodeId)?.kind ?? undefined) : undefined}
                     vars={currentStep?.vars ?? []}
                     output={outputsSoFar}
                   />
@@ -1657,6 +1672,9 @@ export default function Home() {
           </ul>
         </DialogContent>
       </Dialog>
+
+      {/* AI settings dialog */}
+      <AISettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
 
       {/* schema designer (SQL mode): DDL in, sample INSERTs out — mounted on
           open so the DDL prefill always reflects the current editor code */}

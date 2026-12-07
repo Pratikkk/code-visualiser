@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { streamChatCompletion, getProviderRegistry } from "@/lib/ai-client";
+import { buildAIHeaders } from "@/lib/ai-settings";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -66,12 +67,17 @@ Never invent behavior that is not in the provided data. If the static estimate m
       .filter(Boolean)
       .join("\n");
 
+    // Extract AI config from headers (BYOK)
+    const aiHeaders = buildAIHeaders();
+    const providerId = body.providerId || aiHeaders["x-ai-model"] || "";
+    const modelId = aiHeaders["x-ai-model"] || "";
+
     const encoder = new TextEncoder();
     const registry = await getProviderRegistry();
     
     // Determine which provider to use
-    const providerId = body.providerId || registry.getDefaultProvider()?.id;
-    if (!providerId) {
+    const resolvedProviderId = providerId || registry.getDefaultProvider()?.id;
+    if (!resolvedProviderId) {
       return new Response(JSON.stringify({ error: "No AI provider configured. Please add an AI provider in settings." }), { 
         status: 400,
         headers: { "Content-Type": "application/json" }
@@ -79,7 +85,7 @@ Never invent behavior that is not in the provided data. If the static estimate m
     }
 
     const registry2 = await getProviderRegistry();
-    const provider = registry2.getProvider(providerId);
+    const provider = registry2.getProvider(resolvedProviderId);
     if (!provider || !provider.isAvailable()) {
       return new Response(JSON.stringify({ error: "AI provider is not available or not configured" }), { 
         status: 400,
@@ -87,21 +93,21 @@ Never invent behavior that is not in the provided data. If the static estimate m
       });
     }
 
-    const stream = await provider.streamChatCompletion({
+    const aiStream = await provider.streamChatCompletion({
       messages: [
-        { role: "assistant", content: systemPrompt },
+        { role: "system", content: systemPrompt },
         { role: "user", content: userContent },
       ],
       taskType: "complexity",
       temperature: 0.5,
       max_tokens: 1024,
+      modelId: modelId || undefined,
     });
 
-    const encoder = new TextEncoder();
     const stream = new ReadableStream<string>({
       async start(controller) {
         try {
-          for await (const chunk of stream) {
+          for await (const chunk of aiStream) {
             controller.enqueue(chunk);
           }
           controller.close();

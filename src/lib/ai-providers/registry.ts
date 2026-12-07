@@ -3,7 +3,7 @@
 // Manages all AI providers and allows user configuration
 // ---------------------------------------------------------------------------
 
-import { AIProvider, AIProviderConfig, AIProviderConfig, AIModel, UserAIConfig, DEFAULT_AI_CONFIG, ProviderRegistry } from "./types";
+import { AIProvider, AIProviderConfig, AIModel, UserAIConfig, DEFAULT_AI_CONFIG, ProviderRegistry } from "./types";
 import { OpenAIProvider, createOpenAIProvider } from "./openai";
 import { AnthropicProvider, createAnthropicProvider } from "./anthropic";
 import { NvidiaProvider, createNvidiaProvider } from "./nvidia";

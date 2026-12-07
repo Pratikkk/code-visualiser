@@ -9,6 +9,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Sparkles, GraduationCap, Loader2, Footprints, BookOpen } from "lucide-react";
 import ReactMarkdown from "react-markdown";
+import { buildAIHeaders } from "@/lib/ai-settings";
 
 interface VarSnapshot {
   name: string;
@@ -50,7 +51,7 @@ export function AiTutorPanel({ code, language = "javascript", stepDesc, stepInde
     try {
       const res = await fetch("/api/explain", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...buildAIHeaders() },
         body: JSON.stringify({ mode, code, language, stepDesc, stepIndex, totalSteps, nodeKind, nodeLabel, vars, output }),
         signal: abortController.signal,
       });

@@ -15,6 +15,7 @@ import {
   formatTime,
   opsTier,
 } from "@/lib/complexity";
+import { buildAIHeaders } from "@/lib/ai-settings";
 
 const TIER_STYLES: Record<string, string> = {
   fast: "text-emerald-700 bg-emerald-50 border-emerald-200",
@@ -118,7 +119,7 @@ export function ComplexityPanel({ code, language, report }: Props) {
     try {
       const res = await fetch("/api/complexity", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...buildAIHeaders() },
         body: JSON.stringify({
           code,
           language,

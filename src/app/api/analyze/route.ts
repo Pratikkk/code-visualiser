@@ -8,6 +8,7 @@ import {
 } from "@/lib/ai-client";
 import { parseAiJson, validateAiTrace, type ParseTier } from "@/lib/ai-json";
 import { getProviderRegistry, providerTemplates } from "@/lib/ai-providers";
+import { buildAIHeaders } from "@/lib/ai-settings";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -32,6 +33,11 @@ export async function POST(req: NextRequest) {
     if (!LANGUAGES[lang]) {
       return NextResponse.json({ error: "Unsupported language" }, { status: 400 });
     }
+
+    // Extract AI config from headers (BYOK)
+    const aiHeaders = buildAIHeaders();
+    const providerId = body.providerId || aiHeaders["x-ai-model"] || "";
+    const modelId = body.modelId || aiHeaders["x-ai-model"] || "";
 
     // Few-shot examples to force JSON-only output
     const exampleLoop = {
@@ -213,17 +219,16 @@ export async function POST(req: NextRequest) {
 
     // Get provider registry and determine which provider/model to use
     const registry = getProviderRegistry();
-    const providerId = body.providerId || registry.getDefaultProvider()?.id;
-    const modelId = body.modelId;
+    const resolvedProviderId = providerId || registry.getDefaultProvider()?.id;
     
-    if (!providerId) {
+    if (!resolvedProviderId) {
       return NextResponse.json({ error: "No AI provider configured. Please add an AI provider in settings." }, { status: 400 });
     }
 
     const registry2 = getProviderRegistry();
-    const provider = registry2.getProvider(providerId);
+    const provider = registry2.getProvider(resolvedProviderId);
     if (!provider || !provider.isAvailable()) {
-      return NextResponse.json({ error: `AI provider '${providerId}' is not available or not configured` }, { status: 400 });
+      return NextResponse.json({ error: `AI provider '${resolvedProviderId}' is not available or not configured` }, { status: 400 });
     }
 
     // Use fallback chain with auto model selection
@@ -231,7 +236,7 @@ export async function POST(req: NextRequest) {
     try {
       const chatOpts: any = {
         messages: [
-          { role: "assistant", content: SYSTEM_PROMPT },
+          { role: "system", content: SYSTEM_PROMPT },
           { role: "user", content: userContent },
         ],
         temperature: 0,
