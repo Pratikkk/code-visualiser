@@ -32,10 +32,6 @@ export {
   providerTemplates,
 } from "@/lib/ai-providers/registry";
 
-// Import for internal use
-import type { AIChatOptions } from "@/lib/ai-providers/types";
-import { TASK_MODEL_PREFERENCES } from "@/lib/ai-providers/types";
-
 // Re-export from ai-json for backward compatibility
 export { extractBalancedJsonSpan } from "@/lib/ai-json";
 
@@ -173,10 +169,13 @@ export async function chatCompletion(opts: AIChatOptions): Promise<string> {
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const completion = await provider.chatCompletion({
-      ...opts,
-      modelId: opts.modelId || provider.getDefaultModel(),
-    });
+    const completion = await provider.chatCompletion(
+      {
+        ...opts,
+        model: opts.modelId || provider.getDefaultModel(),
+      },
+      controller
+    );
 
     clearTimeout(timeoutId);
     return completion;
@@ -200,7 +199,7 @@ export async function chatCompletionWithModel(
   const providerId = opts.providerId || (await getProviderRegistry()).getDefaultProvider()?.id;
 
   if (!providerId) {
-    throw new Error("No AI provider configured. Please add an AI provider in settings.");
+    throw new Error("No AI provider configured. Please add an AI provider in settings.")
   }
 
   const provider = registry.getProvider(providerId);
@@ -226,7 +225,7 @@ export async function chatCompletionWithFallback(
   const providerId = opts.providerId || registry.getDefaultProvider()?.id;
 
   if (!providerId) {
-    throw new Error("No AI provider configured. Please add an AI provider in settings.");
+    throw new Error("No AI provider configured. Please add an AI provider in settings.")
   }
 
   const provider = registry.getProvider(providerId);
@@ -244,19 +243,19 @@ export async function* streamChatCompletion(opts: AIChatOptions): AsyncGenerator
   const providerId = opts.providerId || registry.getDefaultProvider()?.id;
 
   if (!providerId) {
-    throw new Error("No AI provider configured. Please add an AI provider in settings.");
+    throw new Error("No AI provider configured. Please add an AI provider in settings.")
   }
 
   const provider = registry.getProvider(providerId);
   if (!provider || !provider.isAvailable()) {
-    throw new Error(`AI provider is not available or not configured`);
+    throw new Error(`AI provider is not available or not configured`)
   }
 
   const modelId = opts.modelId || provider.getDefaultModel();
 
   for await (const chunk of provider.streamChatCompletion({
     ...opts,
-    modelId,
+    model: modelId,
   })) {
     yield chunk;
   }
@@ -285,3 +284,7 @@ export function setCachedAnalyze(code: string, language: string, trace: string):
   }
   ANALYZE_CACHE.set(key, trace);
 }
+
+// Import for internal use
+import type { AIChatOptions } from "@/lib/ai-providers/types";
+import { TASK_MODEL_PREFERENCES } from "@/lib/ai-providers/types";
