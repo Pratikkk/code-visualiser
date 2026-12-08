@@ -12,6 +12,7 @@ export interface TraceStep {
   vars: { name: string; value: string; scope: string }[];
   output?: string;
   edgeId?: string;
+  kind?: string;
 }
 
 export interface CallFrame {
@@ -19,6 +20,12 @@ export interface CallFrame {
   params: string[];
   locals: Map<string, any>;
   returnAddr: number;
+}
+
+interface VarSnapshot {
+  name: string;
+  value: string;
+  scope: string;
 }
 
 export class Tracer {
@@ -29,6 +36,10 @@ export class Tracer {
   private currentLine = 0;
   private stepCounter = 0;
   private funcMap = new Map<string, FuncDecl>();
+  
+  // Optimization: track variable changes to avoid full snapshot on every step
+  private prevGlobals = new Map<string, string>();
+  private prevLocals = new Map<string, Map<string, string>>();
 
   constructor(ast: Program) {
     this.ast = ast;
@@ -203,17 +214,54 @@ export class Tracer {
   }
 
   private recordStep(node: ASTNode, scope: string, desc: string, output?: string): void {
-    const vars: { name: string; value: string; scope: string }[] = [];
+    // Optimization: only capture changed variables
+    const vars: VarSnapshot[] = [];
+    
+    // Check globals for changes
     for (const [name, value] of this.globals) {
       if (typeof value !== "object" || value === null || value.type !== "function") {
-        vars.push({ name, value: this.formatValue(value), scope });
+        const formatted = this.formatValue(value);
+        const prev = this.prevGlobals.get(name);
+        if (prev !== formatted) {
+          vars.push({ name, value: formatted, scope });
+          this.prevGlobals.set(name, formatted);
+        }
       }
     }
-    for (const frame of this.callStack) {
+    
+    // Check call stack locals for changes
+    for (let i = 0; i < this.callStack.length; i++) {
+      const frame = this.callStack[i];
+      let prevFrame = this.prevLocals.get(frame.funcName);
+      if (!prevFrame) {
+        prevFrame = new Map();
+        this.prevLocals.set(frame.funcName, prevFrame);
+      }
       for (const [name, value] of frame.locals) {
-        vars.push({ name, value: this.formatValue(value), scope: frame.funcName });
+        const formatted = this.formatValue(value);
+        const prev = prevFrame.get(name);
+        if (prev !== formatted) {
+          vars.push({ name, value: formatted, scope: frame.funcName });
+          prevFrame.set(name, formatted);
+        }
       }
     }
+    
+    // If no changes but we need to record the step (e.g., control flow), include current state
+    if (vars.length === 0 && this.steps.length > 0) {
+      // Include a minimal snapshot for context
+      for (const [name, value] of this.globals) {
+        if (typeof value !== "object" || value === null || value.type !== "function") {
+          vars.push({ name, value: this.formatValue(value), scope });
+        }
+      }
+      for (const frame of this.callStack) {
+        for (const [name, value] of frame.locals) {
+          vars.push({ name, value: this.formatValue(value), scope: frame.funcName });
+        }
+      }
+    }
+
     this.steps.push({
       id: String(this.stepCounter++),
       nodeId: `step-${this.stepCounter}`,
@@ -221,6 +269,7 @@ export class Tracer {
       line: this.currentLine,
       vars,
       output,
+      kind: node.type,
     });
   }
 }
