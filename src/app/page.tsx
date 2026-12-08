@@ -1,162 +1,49 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { compileAndTrace, CompileResult } from "@/lib/interpreter";
-import { sqlToCompileResult, SqlRunResult } from "@/lib/sql-engine";
-import { aiTraceToResult } from "@/lib/ai-trace";
-import { SAMPLES, LANGUAGES, type Language } from "@/lib/samples";
-import { detectLanguage, confidenceLabel } from "@/lib/detect-language";
-import { makePrediction, PredictQuestion } from "@/lib/predict";
-import { buildShareUrl, decodeShare } from "@/lib/share";
-import { buildReportMarkdown, downloadMarkdown } from "@/lib/report";
-import { analyzeComplexity, ComplexityReport } from "@/lib/complexity";
-import { buildAIHeaders } from "@/lib/ai-settings";
-import { computeVisualState } from "@/lib/visual-state";
-import { classifyStepSound, sfx } from "@/lib/sounds";
-import { VarHistory } from "@/components/visualizer/VarHistory";
-import { useToast } from "@/hooks/use-toast";
-import { useBreakpointHistory } from "@/hooks/use-breakpoint-history";
-import { FlowChartCanvas } from "@/components/visualizer/FlowChartCanvas";
-import { CodeEditor } from "@/components/visualizer/CodeEditor";
-import { AiTutorPanel } from "@/components/visualizer/AiTutorPanel";
-import { CallStackPanel } from "@/components/visualizer/CallStackPanel";
-import { RecursionTreePanel } from "@/components/visualizer/RecursionTreePanel";
-import { MemoryPanel } from "@/components/visualizer/MemoryPanel";
-import { PredictionOverlay } from "@/components/visualizer/PredictionOverlay";
-import { QuizPanel } from "@/components/visualizer/QuizPanel";
-import { SqlTablesView } from "@/components/visualizer/SqlTablesView";
-import { ComplexityPanel } from "@/components/visualizer/ComplexityPanel";
-import { TimelineScrubber } from "@/components/visualizer/TimelineScrubber";
-import { SchemaDesigner } from "@/components/visualizer/SchemaDesigner";
-import { ProgressPanel } from "@/components/visualizer/ProgressPanel";
-import { AIProviderSettings } from "@/components/settings/AIProviderSettings";
+import { LANGUAGES, type Language } from "@/lib/samples";
+import { levelForXp } from "@/lib/learning";
+import { toast } from "@/hooks/use-toast";
+import { useVisualizer } from "@/hooks";
+
 import {
-  applyEvents,
-  getDailyChallenge,
-  levelForXp,
-  loadLearning,
-  saveLearning,
-  todayISO,
-  EMPTY_LEARNING,
-  type LearningState,
-  type XpEvent,
-} from "@/lib/learning";
-import { Button } from "@/components/ui/button";
-import { PrimaryButton } from "@/components/ui/primary-button";
-import { SecondaryButton } from "@/components/ui/secondary-button";
-import { AlertBanner } from "@/components/ui/alert-banner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Play,
-  Pause,
-  SkipBack,
-  SkipForward,
-  ChevronsRight,
-  RotateCcw,
-  Workflow,
-  Sparkles,
-  MousePointerClick,
-  AudioLines,
-  Undo2,
-  Redo2,
-  Code2,
-  Loader2,
-  Target,
-  Check,
-  X,
-  Flame,
-  CircleDot,
-  HelpCircle,
-  Keyboard,
-  Share2,
-  BarChart3,
-  FileDown,
-  Repeat,
-  Layers,
-  Volume2,
-  VolumeX,
-  Gauge,
-  Wand2,
-  Table2,
-  Flag,
-  Settings,
-} from "lucide-react";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+  Header,
+  CodePanel,
+  FlowPanel,
+  InspectorPanel,
+  Controls,
+  Dialogs,
+  Footer,
+} from "@/components/layout";
+
 import { AISettingsDialog } from "@/components/visualizer/AISettingsDialog";
 
-const SPEEDS = [
-  { value: "900", label: "0.5x" },
-  { value: "420", label: "1x" },
-  { value: "180", label: "2x" },
-  { value: "70", label: "5x" },
-];
-
-const SHORTCUTS = [
-  { keys: "Space", label: "Play / pause" },
-  { keys: "→", label: "Next step" },
-  { keys: "←", label: "Previous step" },
-  { keys: "Home", label: "Jump to first step" },
-  { keys: "End", label: "Jump to last step" },
-  { keys: "[", label: "Previous console output" },
-  { keys: "]", label: "Next console output" },
-  { keys: "B", label: "Toggle breakpoint at current line" },
-  { keys: "L", label: "Toggle loop playback" },
-  { keys: "N", label: "Toggle voice narration" },
-  { keys: "S", label: "Toggle sound effects" },
-  { keys: "Ctrl/⌘ + Enter", label: "Visualize code" },
-  { keys: "?", label: "Show this help" },
-];
-
-const LANG_HINTS: Record<string, string> = {
-  javascript: "Supports let/const, if/else, while/for, functions, arrays, console.log",
-  python: "Simulated by AI: def, for/while, if/elif/else, lists, print, f-strings",
-  cpp: "Simulated by AI: main(), if/else, for/while, arrays, cout, functions",
-  java: "Simulated by AI: classes, main(), if/else, for/while, System.out.println",
-  go: "Simulated by AI: package main, fmt.Println, for loops, := short vars",
-  ruby: "Simulated by AI: def...end, puts, while, each blocks, string interpolation",
-  sql: "Runs in a mini in-browser database: CREATE TABLE, INSERT, SELECT, UPDATE, DELETE, DROP",
-};
-
-const KNOWN_LANGS = new Set(LANGUAGES.map((l) => l.id));
-const langLabel = (id: string) => LANGUAGES.find((l) => l.id === id)?.label ?? id;
-
 export default function Home() {
-  const [language, setLanguage] = useState<string>("javascript");
-  const [code, setCode] = useState<string>(SAMPLES[0].code);
-  const [result, setResult] = useState<CompileResult | null>(() => compileAndTrace(SAMPLES[0].code));
-  const [sqlRun, setSqlRun] = useState<SqlRunResult | null>(null);
-  const [vizCode, setVizCode] = useState<string>(SAMPLES[0].code);
-  const [stepIdx, setStepIdx] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const [speedMs, setSpeedMs] = useState(420);
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [analyzeError, setAnalyzeError] = useState("");
-  const isSql = language === "sql";
-  const runsLocally = language === "javascript" || isSql;
-  const [predictMode, setPredictMode] = useState(false);
-  const [pendingQ, setPendingQ] = useState<PredictQuestion | null>(null);
-  const [predScore, setPredScore] = useState({ correct: 0, wrong: 0, streak: 0, best: 0 });
+  // --------------------------- state & actions (from hook) ---------------------------
   const {
+    language,
+    setLanguage,
+    code,
+    setCode,
+    result,
+    sqlRun,
+    vizCode,
+    stepIdx,
+    setStepIdx,
+    playing,
+    setPlaying,
+    speedMs,
+    setSpeedMs,
+    selectedNodeId,
+    setSelectedNodeId,
+    analyzing,
+    analyzeError,
+    isSql,
+    runsLocally,
+    predictMode,
+    setPredictMode,
+    pendingQ,
+    setPendingQ,
+    predScore,
     breakpoints,
     toggleBreakpoint,
     canUndo,
@@ -164,1542 +51,204 @@ export default function Home() {
     undo,
     redo,
     reset,
-  } = useBreakpointHistory();
-  const [pausedByBreakpoint, setPausedByBreakpoint] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [schemaOpen, setSchemaOpen] = useState(false);
-  const [loop, setLoop] = useState(false);
-  const [narrate, setNarrate] = useState(false);
-  const [sfxOn, setSfxOn] = useState(true);
-  const [restored, setRestored] = useState(false);
-  const outputRef = useRef<HTMLDivElement>(null);
-  const analyzeAbortRef = useRef<AbortController | null>(null);
-  const { toast } = useToast();
+    pausedByBreakpoint,
+    setPausedByBreakpoint,
+    shortcutsOpen,
+    setShortcutsOpen,
+    settingsOpen,
+    setSettingsOpen,
+    schemaOpen,
+    setSchemaOpen,
+    sideTab,
+    setSideTab,
+    loop,
+    setLoop,
+    narrate,
+    setNarrate,
+    sfxOn,
+    setSfxOn,
+    restored,
+    setRestored,
+    learning,
+    award,
 
-  // ------------------------- learning & engagement -------------------------
-  const [sideTab, setSideTab] = useState("vars");
-  const [learning, setLearning] = useState<LearningState>(EMPTY_LEARNING);
-  const learningRef = useRef(learning);
-  learningRef.current = learning;
+    // Derived
+    steps,
+    flow,
+    currentStep,
+    activeNodeId,
+    visitedIds,
+    outputsSoFar,
+    allOutputs,
+    changedNames,
+    activeLine,
+    parseErrorLine,
+    visual,
+    langSamples,
+    dailyChallenge,
+    dailyDone,
+    challengeLoaded,
+    insights,
+    complexity,
+    atEnd,
 
-  // apply XP events, persist progress and toast achievements / level ups
-  const award = useCallback(
-    (events: XpEvent[]) => {
-      if (events.length === 0) return;
-      const res = applyEvents(learningRef.current, events);
-      learningRef.current = res.state;
-      setLearning(res.state);
-      saveLearning(res.state);
-      if (res.unlockedAchievements.length > 0) {
-        toast({
-          title:
-            res.unlockedAchievements.length === 1
-              ? `Achievement unlocked: ${res.unlockedAchievements[0].title}`
-              : `${res.unlockedAchievements.length} achievements unlocked!`,
-          description: res.unlockedAchievements.map((a) => a.title).join(" · "),
-        });
-      } else if (res.leveledUpTo) {
-        toast({
-          title: `Level up — you are now level ${res.leveledUpTo}`,
-          description: `+${res.gainedXp} XP earned. Keep exploring to level up again.`,
-        });
-      }
-    },
-    [toast],
-  );
+    // Actions
+    visualize,
+    handleToggleBreakpoint,
+    jumpOutput,
+    requestNext,
+    resolvePrediction,
+    skipPrediction,
+    handleNodeClick,
+    runVisualize,
+    autoDetectLanguage,
+    loadSample,
+    changeLanguage,
+    copyShareLink,
+    exportReport,
+    stop,
+  } = useVisualizer();
 
-  // restore saved learning progress after mount (no SSR data, so no
-  // hydration mismatch)
-  useEffect(() => {
-    setLearning(loadLearning());
-  }, []);
-
-  const steps = useMemo(() => result?.steps ?? [], [result]);
-  const flow = result?.flow;
-  const currentStep = steps.length > 0 ? steps[Math.min(stepIdx, steps.length - 1)] : null;
-
-  const visualize = useCallback(async (src: string, lang: Language) => {
-    setAnalyzing(true);
-    setAnalyzeError("");
-    setStepIdx(0);
-    setPlaying(false);
-    setSelectedNodeId(null);
-    setPendingQ(null);
-    setPredScore({ correct: 0, wrong: 0, streak: 0, best: 0 });
-    reset();
-    setPausedByBreakpoint(false);
-    setSqlRun(null);
-    try {
-      if (lang === "javascript") {
-        setResult(compileAndTrace(src));
-      } else if (lang === "sql") {
-        const { result: sqlResult, run } = sqlToCompileResult(src);
-        setSqlRun(run);
-        setResult(sqlResult);
-      } else {
-        if (analyzeAbortRef.current) analyzeAbortRef.current.abort();
-        const ctrl = new AbortController();
-        analyzeAbortRef.current = ctrl;
-        const res = await fetch("/api/analyze", {
-          method: "POST",
-        headers: { "Content-Type": "application/json", ...buildAIHeaders() },
-          body: JSON.stringify({ code: src, language: lang }),
-          signal: ctrl.signal,
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Analysis failed");
-        setResult(aiTraceToResult(data.trace));
-      }
-      setVizCode(src);
-      award([{ type: "visualize", language: lang }]);
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return;
-      setAnalyzeError(e instanceof Error ? e.message : "Something went wrong");
-    } finally {
-      setAnalyzing(false);
-      analyzeAbortRef.current = null;
-    }
-  }, [award]);
-
-  // restore a shared link (#s=...) or the locally saved draft on first mount
-  useEffect(() => {
-    const hash = window.location.hash.slice(1);
-    if (hash.startsWith("s=")) {
-      const payload = decodeShare(hash.slice(2));
-      if (payload?.c) {
-        const lang = (typeof payload.l === "string" && KNOWN_LANGS.has(payload.l)
-          ? payload.l
-          : "javascript") as Language;
-        setLanguage(lang);
-        setCode(payload.c);
-        visualize(payload.c, lang);
-        toast({
-          title: "Shared program loaded",
-          description: "The code from your share link is ready to visualize.",
-        });
-        setRestored(true);
-        return;
-      }
-    }
-    try {
-      const saved = localStorage.getItem("cv-draft");
-      if (saved) {
-        const payload = JSON.parse(saved) as { l?: string; c?: string };
-        if (payload.c && typeof payload.c === "string") {
-          const lang = (typeof payload.l === "string" && KNOWN_LANGS.has(payload.l)
-            ? payload.l
-            : "javascript") as Language;
-          setLanguage(lang);
-          setCode(payload.c);
-          // visualize the restored draft so the canvas matches the editor
-          if (lang === "javascript" || lang === "sql") {
-            visualize(payload.c, lang);
-          }
-        }
-      }
-    } catch {
-      // ignore malformed drafts
-    }
-    setRestored(true);
-  }, []);
-
-  // autosave the editor draft so a refresh never loses work
-  useEffect(() => {
-    if (!restored) return;
-    try {
-      localStorage.setItem("cv-draft", JSON.stringify({ l: language, c: code }));
-    } catch {
-      // storage may be unavailable (private mode)
-    }
-    }, [code, language, restored]);
-
-  // restore saved playback preferences after mount (lazily, so the server
-  // render matches the first client render — no hydration mismatch)
-  const prefsRestoredRef = useRef(false);
-  useEffect(() => {
-    try {
-      const savedSpeed = Number(localStorage.getItem("cv-speed"));
-      if (SPEEDS.some((s) => s.value === String(savedSpeed))) setSpeedMs(savedSpeed);
-      setNarrate(localStorage.getItem("cv-narrate") === "1");
-      setLoop(localStorage.getItem("cv-loop") === "1");
-      setSfxOn(localStorage.getItem("cv-sfx") !== "0");
-    } catch {
-      /* storage unavailable (private mode) */
-    }
-    prefsRestoredRef.current = true;
-  }, []);
-
-  // playback (paused while a prediction is pending or predict mode is on;
-  // pauses automatically when the next step hits a breakpoint; restarts
-  // from step 0 when loop playback is enabled)
-  useEffect(() => {
-    if (!playing || predictMode || steps.length === 0) return;
-    const t = setTimeout(() => {
-      let next = stepIdx + 1;
-      if (next > steps.length - 1) {
-        if (loop) {
-          next = 0;
-        } else {
-          setPlaying(false);
-          return;
-        }
-      }
-      setStepIdx(next);
-      if (breakpoints.has(steps[next].line)) {
-        setPlaying(false);
-        setPausedByBreakpoint(true);
-      }
-    }, speedMs);
-    return () => clearTimeout(t);
-  }, [playing, stepIdx, steps, speedMs, breakpoints, predictMode, loop]);
-
-  // voice narration: speak each step description (and its output) as it appears
-  useEffect(() => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    if (!narrate) {
-      window.speechSynthesis.cancel();
-      return;
-    }
-    const s = steps[Math.min(stepIdx, steps.length - 1)];
-    if (!s) return;
-    window.speechSynthesis.cancel();
-    const text = s.output ? `${s.desc}. Output: ${s.output}` : s.desc;
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = 1.05;
-    window.speechSynthesis.speak(utter);
-  }, [narrate, stepIdx, steps]);
-
-  // keep the sound engine in sync with the toggle and remember the preference
-  useEffect(() => {
-    sfx.setEnabled(sfxOn);
-    if (!prefsRestoredRef.current) return;
-    try {
-      localStorage.setItem("cv-sfx", sfxOn ? "1" : "0");
-    } catch {
-      /* storage unavailable */
-    }
-  }, [sfxOn]);
-
-  // remember playback preferences across refreshes (speed, narration, loop)
-  useEffect(() => {
-    if (!prefsRestoredRef.current) return;
-    try {
-      localStorage.setItem("cv-speed", String(speedMs));
-      localStorage.setItem("cv-narrate", narrate ? "1" : "0");
-      localStorage.setItem("cv-loop", loop ? "1" : "0");
-    } catch {
-      /* storage unavailable (private mode) */
-    }
-  }, [speedMs, narrate, loop]);
-
-  // play a sound effect for each executed step (breaks, value changes, prints, finish, ...)
-  const prevSfxStepRef = useRef(-1);
-  useEffect(() => {
-    const prev = prevSfxStepRef.current;
-    prevSfxStepRef.current = stepIdx;
-    if (!sfxOn || steps.length === 0 || stepIdx < 0) return;
-    const cur = steps[stepIdx];
-    if (!cur) return;
-    const delta = stepIdx - prev;
-    if (delta === -1) {
-      sfx.play("back");
-      return;
-    }
-    const landedOnEnd = cur.nodeId === "__end__";
-    // scrubbing across many steps stays silent, except when landing on the finish
-    if (delta !== 1 && !landedOnEnd) return;
-    const prevStep = delta === 1 && prev >= 0 && prev < steps.length ? steps[prev] : null;
-    const nodeKind = flow?.nodes.get(cur.nodeId)?.kind;
-    sfx.play(classifyStepSound(prevStep, cur, nodeKind));
-  }, [stepIdx, steps, sfxOn, flow]);
-
-  // pause playback + clear the breakpoint-hit badge (used by every manual control)
-  const stop = useCallback(() => {
-    setPlaying(false);
-    setPausedByBreakpoint(false);
-  }, []);
-
-  const handleToggleBreakpoint = useCallback(
-    (line: number) => {
-      if (!line || line <= 0) return;
-      const had = breakpoints.has(line);
-      toggleBreakpoint(line);
-      if (!had) award([{ type: "breakpoint" }]);
-    },
-    [breakpoints, toggleBreakpoint, award],
-  );
-
-  // indexes of steps that produced console output (for timeline markers + jumps)
-  const outputIdxs = useMemo(() => {
-    const idxs: number[] = [];
-    steps.forEach((s, i) => {
-      if (s.output) idxs.push(i);
-    });
-    return idxs;
-  }, [steps]);
-
-  const jumpOutput = useCallback(
-    (dir: 1 | -1) => {
-      if (steps.length === 0) return;
-      const cur = Math.min(stepIdx, steps.length - 1);
-      if (dir === 1) {
-        const next = outputIdxs.find((i) => i > cur);
-        if (next !== undefined) {
-          stop();
-          setStepIdx(next);
-        }
-      } else {
-        const before = outputIdxs.filter((i) => i < cur);
-        const prev = before[before.length - 1];
-        if (prev !== undefined) {
-          stop();
-          setStepIdx(prev);
-        }
-      }
-    },
-    [stepIdx, steps.length, outputIdxs, stop],
-  );
-
-  // step-forward request: goes through the prediction gate when predict mode is on
-  const requestNext = useCallback(() => {
-    if (steps.length === 0) return;
-    const nextIdx = Math.min(stepIdx + 1, steps.length - 1);
-    if (nextIdx === stepIdx) return;
-    if (predictMode && !pendingQ) {
-      const q = makePrediction(steps, stepIdx, flow);
-      if (q) {
-        stop();
-        setPendingQ(q);
-        return;
-      }
-    }
-    stop();
-    setStepIdx(nextIdx);
-  }, [steps, stepIdx, flow, predictMode, pendingQ, stop]);
-
-  const resolvePrediction = (correct: boolean) => {
-    const streak = correct ? predScore.streak + 1 : 0;
-    setPredScore((s) => ({
-      correct: s.correct + (correct ? 1 : 0),
-      wrong: s.wrong + (correct ? 0 : 1),
-      streak,
-      best: Math.max(s.best, streak),
-    }));
-    award([{ type: "predict", correct, streak }]);
-    setPendingQ(null);
-    stop();
-    setStepIdx((i) => Math.min(i + 1, steps.length - 1));
-  };
-
-  const skipPrediction = () => {
-    setPendingQ(null);
-    setPredScore((s) => ({ ...s, streak: 0 }));
-    stop();
-    setStepIdx((i) => Math.min(i + 1, steps.length - 1));
-  };
-
-  // keyboard shortcuts
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "TEXTAREA" || tag === "INPUT") return;
-      if (e.key === "ArrowRight") {
-        e.preventDefault();
-        requestNext();
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        stop();
-        setStepIdx((i) => Math.max(i - 1, 0));
-      } else if (e.key === " ") {
-        e.preventDefault();
-        if (predictMode) return;
-        setPausedByBreakpoint(false);
-        setPlaying((p) => !p);
-      } else if (e.key === "Home") {
-        e.preventDefault();
-        stop();
-        setStepIdx(0);
-      } else if (e.key === "End") {
-        e.preventDefault();
-        stop();
-        setStepIdx(Math.max(steps.length - 1, 0));
-      } else if (e.key === "[") {
-        e.preventDefault();
-        jumpOutput(-1);
-      } else if (e.key === "]") {
-        e.preventDefault();
-        jumpOutput(1);
-      } else if (e.key === "?") {
-        e.preventDefault();
-        setShortcutsOpen((o) => !o);
-      } else if (e.key.toLowerCase() === "b") {
-        const ln = steps[Math.min(stepIdx, steps.length - 1)]?.line;
-        if (ln && ln > 0) handleToggleBreakpoint(ln);
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && e.shiftKey) {
-        e.preventDefault();
-        redo();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
-        e.preventDefault();
-        redo();
-      } else if (e.key.toLowerCase() === "l") {
-        e.preventDefault();
-        setLoop((l) => !l);
-      } else if (e.key.toLowerCase() === "n") {
-        e.preventDefault();
-        setNarrate((v) => !v);
-      } else if (e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        setSfxOn((v) => !v);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [requestNext, predictMode, stop, jumpOutput, handleToggleBreakpoint, undo, redo, steps, stepIdx, narrate]);
-
-  const activeNodeId = useMemo(() => {
-    if (!currentStep || !flow) return null;
-    return currentStep.nodeId === "__end__" ? flow.mainEndId : currentStep.nodeId;
-  }, [currentStep, flow]);
-
-  const visitedIds = useMemo(() => {
-    const s = new Set<string>();
-    for (let i = 0; i <= Math.min(stepIdx, steps.length - 1); i++) {
-      let id = steps[i]?.nodeId;
-      if (!id) continue;
-      if (id === "__end__" && flow) id = flow.mainEndId;
-      s.add(id);
-    }
-    return s;
-  }, [steps, stepIdx, flow]);
-
-  const outputsSoFar = useMemo(() => {
-    const out: string[] = [];
-    for (let i = 0; i <= Math.min(stepIdx, steps.length - 1); i++) {
-      if (steps[i]?.output) out.push(steps[i].output as string);
-    }
-    return out;
-  }, [steps, stepIdx]);
-
-  const allOutputs = useMemo(() => {
-    const out: string[] = [];
-    for (const s of steps) {
-      if (s.output) out.push(s.output);
-    }
-    return out;
-  }, [steps]);
-
-  // changed variables vs previous step (clamped so a fresh, shorter trace can
-  // never crash while an old stepIdx is still applied)
-  const changedNames = useMemo(() => {
-    const clamped = Math.min(stepIdx, steps.length - 1);
-    if (!currentStep || clamped <= 0) return new Set<string>();
-    const prev = steps[clamped - 1]?.vars;
-    if (!prev) return new Set<string>();
-    const before = new Map(prev.map((v) => [v.name, v.value]));
-    const changed = new Set<string>();
-    for (const v of currentStep.vars) {
-      if (before.get(v.name) !== v.value) changed.add(v.name);
-    }
-    return changed;
-  }, [currentStep, steps, stepIdx]);
-
-  const activeLine = currentStep && currentStep.line > 0 ? currentStep.line : null;
-  const parseErrorLine = result?.parseError?.line ?? null;
-
-  // derived on-node badges + traversed-edge trail for the flowchart canvas
-  const visual = useMemo(
-    () => computeVisualState(steps, Math.min(stepIdx, steps.length - 1), flow ?? undefined),
-    [steps, stepIdx, flow],
-  );
-
-  const langSamples = useMemo(() => SAMPLES.filter((s) => s.language === language), [language]);
-
-  // --------------------------- learning & engagement ------------------------
-  // featured sample for today, rotating through the library each calendar day
-  const dailyChallenge = useMemo(
-    () =>
-      getDailyChallenge(
-        SAMPLES.map((s) => ({
-          sampleId: s.id,
-          title: s.name,
-          language: s.language,
-          code: s.code,
-        })),
-      ),
-    [],
-  );
-  const dailyDone = learning.stats.dailyCompleted.includes(todayISO());
-  const challengeLoaded =
-    dailyChallenge !== undefined &&
-    vizCode.trim() === dailyChallenge.code.trim() &&
-    language === dailyChallenge.language;
-
-  // reaching the final step completes a run (once per program) and, when the
-  // program matches today's daily challenge, completes the challenge
-  const completedRunRef = useRef("");
-  useEffect(() => {
-    if (steps.length < 2) return;
-    const last = Math.min(stepIdx, steps.length - 1);
-    if (last !== steps.length - 1) return;
-    if (completedRunRef.current === vizCode) return;
-    completedRunRef.current = vizCode;
-    const events: XpEvent[] = [{ type: "complete-run" }];
-    if (challengeLoaded) events.push({ type: "daily-challenge" });
-    award(events);
-  }, [stepIdx, steps, vizCode, challengeLoaded, award]);
-
-  // --------------------------- execution insights ---------------------------
-  const insights = useMemo(() => {
-    const lineCounts = new Map<number, number>();
-    for (const s of steps) {
-      if (s.line > 0) lineCounts.set(s.line, (lineCounts.get(s.line) ?? 0) + 1);
-    }
-    const hot = [...lineCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-    return {
-      total: steps.length,
-      outputs: allOutputs.length,
-      uniqueLines: lineCounts.size,
-      calls: result?.calls?.length ?? 0,
-      hot,
-      maxHits: hot[0]?.[1] ?? 0,
-    };
-  }, [steps, allOutputs, result]);
-
-  // --------------------------- complexity estimate --------------------------
-  const complexity = useMemo<ComplexityReport>(
-    () =>
-      isSql
-        ? {
-            estimate: null,
-            basis:
-              "SQL runs statement by statement — the step count measures executed statements, not loop iterations.",
-            maxLoopDepth: 0,
-            recursion: null,
-            measured: { steps: steps.length, calls: 0, maxCallDepth: 0, uniqueLines: 0 },
-          }
-        : analyzeComplexity(vizCode, result?.program, result?.calls, steps),
-    [isSql, vizCode, result, steps],
-  );
-
-  const copyShareLink = useCallback(() => {
-    const url = buildShareUrl(language, code);
-    const done = () => {
-      award([{ type: "share" }]);
-      toast({
-        title: "Share link copied",
-        description: "Anyone with this link sees your exact code on this visualizer.",
-      });
-    };
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(url)
-        .then(done)
-        .catch(() => {
-          window.location.hash = `s=${url.split("#s=")[1]}`;
-          done();
-        });
-    } else {
-      window.location.hash = `s=${url.split("#s=")[1]}`;
-      done();
-    }
-  }, [language, code, toast, award]);
-
-  const exportReport = useCallback(() => {
-    if (steps.length === 0) return;
-    const md = buildReportMarkdown({
-      language,
-      code: vizCode,
-      steps,
-      outputs: allOutputs,
-      callCount: result?.calls?.length ?? 0,
-      breakpoints: [...breakpoints].sort((a, b) => a - b),
-    });
-    downloadMarkdown("execution-report.md", md);
-    toast({
-      title: "Report downloaded",
-      description: "execution-report.md contains the summary, step log and console output.",
-    });
-  }, [language, vizCode, steps, allOutputs, result, breakpoints, toast]);
-
-  const loadSample = (id: string) => {
-    const sample = SAMPLES.find((s) => s.id === id);
-    if (!sample) return;
-    setCode(sample.code);
-    if (sample.language !== language) setLanguage(sample.language);
-    visualize(sample.code, sample.language);
-  };
-
-  const changeLanguage = (lang: Language) => {
-    if (lang === language) return;
-    setLanguage(lang);
-    const sample = SAMPLES.find((s) => s.language === lang);
-    if (sample) {
-      setCode(sample.code);
-      visualize(sample.code, lang);
-    } else {
-      setResult(null);
-      stop();
-      setStepIdx(0);
-    }
-  };
-
-  // --------------------------- language auto-detection ---------------------------
-  // Auto-detect runs on every Visualize click; when the detector is reasonably
-  // confident and disagrees with the selector, we switch and tell the user.
-  const runVisualize = useCallback(() => {
-    const det = detectLanguage(code);
-    const useLang = (det.confidence >= 0.45 ? det.language : language) as Language;
-    if (useLang !== language) {
-      setLanguage(useLang);
-      toast({
-        title: `Detected ${langLabel(useLang)}`,
-        description: `Language auto-detected from your code (${confidenceLabel(det.confidence)} confidence).`,
-      });
-    }
-    visualize(code, useLang);
-  }, [code, language, visualize, toast]);
-
-  const autoDetectLanguage = () => {
-    if (!code.trim()) {
-      toast({
-        title: "Nothing to detect",
-        description: "Type or paste some code first.",
-      });
-      return;
-    }
-    const det = detectLanguage(code);
-    setLanguage(det.language);
-    toast({
-      title: `Looks like ${langLabel(det.language)}`,
-      description: `${confidenceLabel(det.confidence)} confidence detection.`,
-    });
-  };
-
-  const handleNodeClick = (nodeId: string) => {
-    setSelectedNodeId(nodeId);
-    // jump to the first step that touches this node
-    const idx = steps.findIndex((st) => {
-      const mapped = st.nodeId === "__end__" && flow ? flow.mainEndId : st.nodeId;
-      return mapped === nodeId;
-    });
-    if (idx >= 0) {
-      stop();
-      setStepIdx(idx);
-    }
-  };
-
-  // auto-scroll console output
-  useEffect(() => {
-    const el = outputRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [outputsSoFar.length]);
-
-  const atEnd = steps.length > 0 && stepIdx >= steps.length - 1;
+  const langLabel = (id: string) => LANGUAGES.find((l) => l.id === id)?.label ?? id;
 
   return (
     <div className="min-h-screen flex flex-col bg-zinc-50">
-      {/* header */}
-      <header className="sticky top-0 z-20 border-b border-zinc-200 bg-white/90 backdrop-blur supports-[backdrop-filter]:bg-white/70">
-        <div className="mx-auto flex h-14 w-full max-w-[1680px] items-center gap-3 px-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-sm">
-            <Workflow className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-semibold text-zinc-900">Code Visualizer</h1>
-            <p className="hidden truncate text-xs text-zinc-500 sm:block">
-              Watch JavaScript, Python, C++, Java, Go, Ruby and SQL execute step by step — flowcharts for code, live tables for databases
-            </p>
-          </div>
-          <div className="ml-auto flex items-center gap-2 text-xs text-zinc-500">
-            <kbd className="hidden rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 font-mono md:inline">←</kbd>
-            <span className="hidden md:inline">/</span>
-            <kbd className="hidden rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 font-mono md:inline">→</kbd>
-            <span className="hidden md:inline">step</span>
-            <kbd className="hidden rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 font-mono md:inline">space</kbd>
-            <span className="hidden md:inline">play</span>
-            <kbd className="hidden rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 font-mono md:inline">⌘↵</kbd>
-            <span className="hidden md:inline">run</span>
-            <kbd className="hidden rounded border border-zinc-300 bg-zinc-50 px-1.5 py-0.5 font-mono md:inline">?</kbd>
-            <span className="hidden md:inline">help</span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-zinc-500 hover:text-zinc-800"
-              onClick={() => setShortcutsOpen(true)}
-              aria-label="Show keyboard shortcuts"
-              title="Keyboard shortcuts"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-zinc-500 hover:text-zinc-800"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="AI settings"
-              title="AI settings"
-            >
-              <Settings className="h-4 w-4" />
-            </Button>
-          </div>
-        </div>
-      </header>
+      <Header
+        shortcutsOpen={shortcutsOpen}
+        setShortcutsOpen={setShortcutsOpen}
+        settingsOpen={settingsOpen}
+        setSettingsOpen={setSettingsOpen}
+        language={language}
+        langLabel={langLabel}
+        copyShareLink={copyShareLink}
+        exportReport={exportReport}
+        steps={steps}
+        isSql={isSql}
+        setSchemaOpen={setSchemaOpen}
+        learning={learning}
+        levelForXp={levelForXp}
+        dailyChallenge={dailyChallenge}
+        dailyDone={dailyDone}
+        challengeLoaded={challengeLoaded}
+        loadSample={loadSample}
+        onPredictModeToggle={() => setPredictMode(!predictMode)}
+        predictMode={predictMode}
+        predScore={predScore}
+        onLoadChallenge={() => dailyChallenge && loadSample(dailyChallenge.sampleId)}
+      />
 
       <main className="mx-auto w-full max-w-[1680px] flex-1 px-4 py-4">
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[360px_minmax(0,1fr)_420px]">
-          {/* ------------------------------ left: code ------------------------------ */}
-          <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)]">
-            <CardHeader className="px-4 pt-4 pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm text-zinc-700">
-                <Code2 className="h-4 w-4 text-emerald-600" />
-                Your code
-              </CardTitle>
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <Select value={language} onValueChange={changeLanguage}>
-                  <SelectTrigger className="h-9 w-full" aria-label="Programming language">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="javascript">JavaScript</SelectItem>
-                    <SelectItem value="python">Python</SelectItem>
-                    <SelectItem value="cpp">C++</SelectItem>
-                    <SelectItem value="java">Java</SelectItem>
-                    <SelectItem value="go">Go</SelectItem>
-                    <SelectItem value="ruby">Ruby</SelectItem>
-                    <SelectItem value="sql">SQL</SelectItem>
-                  </SelectContent>
-                </Select>
-                <Select onValueChange={loadSample} key={language}>
-                  <SelectTrigger className="h-9 w-full" aria-label="Load example program">
-                    <SelectValue placeholder="Try an example..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {langSamples.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <SecondaryButton
-                  size="sm"
-                  onClick={autoDetectLanguage}
-                  className="col-span-2 w-full"
-                  aria-label="Auto-detect language from the code"
-                  title="Auto-detect the language of your code"
-                >
-                  <Wand2 className="mr-2 h-4 w-4" />
-                  Auto-detect language
-                </SecondaryButton>
-              </div>
-              <div className="mt-2 flex gap-1">
-                <SecondaryButton
-                  size="sm"
-                  onClick={undo}
-                  disabled={!canUndo}
-                  className="size-9 p-0"
-                  title="Undo last breakpoint toggle (⌘Z / Ctrl+Z)"
-                  aria-label="Undo breakpoint"
-                >
-                  <Undo2 className="h-4 w-4" />
-                </SecondaryButton>
-                <SecondaryButton
-                  size="sm"
-                  onClick={redo}
-                  disabled={!canRedo}
-                  className="size-9 p-0"
-                  title="Redo last undone breakpoint toggle (⌘⇧Z / Ctrl+Y)"
-                  aria-label="Redo breakpoint"
-                >
-                  <Redo2 className="h-4 w-4" />
-                </SecondaryButton>
-              </div>
-            </CardHeader>
-            <CardContent className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
-              <div className="flex min-h-[260px] flex-1 flex-col">
-                <CodeEditor
-                  code={code}
-                  onChange={setCode}
-                  activeLine={activeLine}
-                  errorLine={parseErrorLine}
-                  breakpoints={breakpoints}
-                  onToggleBreakpoint={handleToggleBreakpoint}
-                  onVisualize={runVisualize}
-                />
-              </div>
+          <CodePanel
+            language={language}
+            setLanguage={setLanguage}
+            code={code}
+            setCode={setCode}
+            result={result}
+            analyzing={analyzing}
+            analyzeError={analyzeError}
+            runsLocally={runsLocally}
+            isSql={isSql}
+            activeLine={activeLine}
+            parseErrorLine={parseErrorLine}
+            breakpoints={breakpoints}
+            onToggleBreakpoint={handleToggleBreakpoint}
+            onVisualize={runVisualize}
+            autoDetectLanguage={autoDetectLanguage}
+            loadSample={loadSample}
+            canUndo={canUndo}
+            canRedo={canRedo}
+            undo={undo}
+            redo={redo}
+          />
 
-              {result?.parseError && (
-                <AlertBanner
-                  variant="error"
-                  title={`Line ${result.parseError.line}`}
-                  message={result.parseError.message}
-                />
-              )}
+          <FlowPanel
+            flow={flow}
+            isSql={isSql}
+            sqlRun={sqlRun}
+            steps={steps}
+            stepIdx={stepIdx}
+            setStepIdx={setStepIdx}
+            activeNodeId={activeNodeId}
+            visitedIds={visitedIds}
+            selectedNodeId={selectedNodeId}
+            onSelect={handleNodeClick}
+            visual={visual}
+            analyzing={analyzing}
+            atEnd={atEnd}
+            playing={playing}
+            setPlaying={setPlaying}
+            speedMs={speedMs}
+            setSpeedMs={setSpeedMs}
+            narrate={narrate}
+            setNarrate={setNarrate}
+            sfxOn={sfxOn}
+            setSfxOn={setSfxOn}
+            loop={loop}
+            setLoop={setLoop}
+            predictMode={predictMode}
+            setPredictMode={setPredictMode}
+            predScore={predScore}
+            pendingQ={pendingQ}
+            stop={stop}
+            requestNext={requestNext}
+            currentStep={currentStep}
+            pausedByBreakpoint={pausedByBreakpoint}
+            language={language}
+            langLabel={langLabel}
+            copyShareLink={copyShareLink}
+            exportReport={exportReport}
+            setSchemaOpen={setSchemaOpen}
+            learning={learning}
+            levelForXp={levelForXp}
+            dailyChallenge={dailyChallenge}
+            dailyDone={dailyDone}
+            challengeLoaded={challengeLoaded}
+            loadSample={loadSample}
+            onPredictModeToggle={() => setPredictMode(!predictMode)}
+            onLoadChallenge={() => dailyChallenge && loadSample(dailyChallenge.sampleId)}
+          />
 
-              {analyzeError && <AlertBanner variant="warning" message={analyzeError} />}
-
-              <PrimaryButton
-                onClick={runVisualize}
-                disabled={analyzing}
-                className="w-full"
-                aria-label={runsLocally ? "Visualize code" : "Analyze code with AI"}
-              >
-                {analyzing ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Sparkles className="mr-2 h-4 w-4" />
-                )}
-                {analyzing
-                  ? runsLocally
-                    ? "Visualizing..."
-                    : "AI is simulating..."
-                  : runsLocally
-                    ? "Visualize"
-                    : "Visualize with AI"}
-              </PrimaryButton>
-              <p className="text-center text-xs text-zinc-400">{LANG_HINTS[language]}</p>
-            </CardContent>
-          </Card>
-
-          {/* --------------------------- center: flowchart --------------------------- */}
-          <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)]">
-            <CardHeader className="flex-row items-center justify-between px-4 pt-4 pb-2">
-              <CardTitle className="flex items-center gap-2 text-sm text-zinc-700">
-                <Workflow className="h-4 w-4 text-emerald-600" />
-                {isSql ? "Database visualizer" : "Execution flow"}
-              </CardTitle>
-              <div className="flex items-center gap-3">
-                {!isSql && (
-                <div className="hidden items-center gap-3 text-[11px] text-zinc-500 sm:flex">
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block h-3 w-4 rounded-sm border border-zinc-400 bg-white" /> step
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block h-3 w-3 rotate-45 border border-amber-500 bg-amber-50" /> decision
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block h-3 w-4 -skew-x-12 rounded-sm border border-emerald-500 bg-emerald-50" /> output
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-amber-500" /> loop
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block h-3 w-4 rounded-full bg-emerald-300" /> trail
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block rounded-full bg-slate-600 px-1.5 text-[9px] font-bold leading-4 text-slate-100">7</span> value
-                  </span>
-                </div>
-                )}
-                {isSql && (
-                <div className="hidden items-center gap-3 text-[11px] text-zinc-500 sm:flex">
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block h-3 w-3 rounded-sm bg-emerald-200" /> added
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block h-3 w-3 rounded-sm bg-amber-200" /> updated
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <span className="inline-block h-3 w-3 rounded-sm bg-rose-200" /> deleted
-                  </span>
-                </div>
-                )}
-                <div className="flex items-center gap-1 border-l border-zinc-200 pl-3">
-                  <button
-                    onClick={() => setSideTab("progress")}
-                    className="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-emerald-700"
-                    aria-label="Open learning progress"
-                    title={`Learning progress — level ${levelForXp(learning.xp).level} (${levelForXp(learning.xp).title}), ${learning.streakDays}-day streak`}
-                  >
-                    <Flame
-                      className={`h-3.5 w-3.5 ${learning.streakDays > 0 ? "text-amber-500" : "text-zinc-400"}`}
-                      aria-hidden
-                    />
-                    <span className="font-mono">LVL {levelForXp(learning.xp).level}</span>
-                  </button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-zinc-500 hover:text-emerald-700"
-                    onClick={copyShareLink}
-                    aria-label="Copy share link"
-                    title="Copy a link that reopens this exact program"
-                  >
-                    <Share2 className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-zinc-500 hover:text-emerald-700"
-                    onClick={exportReport}
-                    disabled={steps.length === 0}
-                    aria-label="Export execution report as Markdown"
-                    title="Export execution report (.md)"
-                  >
-                    <FileDown className="h-4 w-4" />
-                  </Button>
-                  {isSql && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-zinc-500 hover:text-emerald-700"
-                      onClick={() => setSchemaOpen(true)}
-                      aria-label="Open schema designer"
-                      title="Schema designer — generate sample data from CREATE TABLE DDL"
-                    >
-                      <Table2 className="h-4 w-4" />
-                    </Button>
-                  )}
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-zinc-500 hover:text-emerald-700"
-                        aria-label="Execution insights"
-                        title="Execution insights"
-                      >
-                        <BarChart3 className="h-4 w-4" />
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent align="end" className="w-72">
-                      <div className="flex items-center gap-2 text-sm font-semibold text-zinc-700">
-                        <Layers className="h-4 w-4 text-emerald-600" />
-                        Execution insights
-                      </div>
-                      {steps.length === 0 ? (
-                        <p className="mt-2 text-sm text-zinc-400">
-                          Visualize a program to see step counts, output stats and the hottest lines.
-                        </p>
-                      ) : (
-                        <>
-                          {complexity.estimate && (
-                            <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5">
-                              <div className="flex items-center gap-2">
-                                <Gauge className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
-                                <span className="font-mono text-sm font-bold text-emerald-800">{complexity.estimate}</span>
-                                <span className="text-[11px] font-medium text-emerald-700">estimated time</span>
-                              </div>
-                              <p className="mt-1 text-[11px] leading-snug text-emerald-800/80">{complexity.basis}.</p>
-                              {complexity.recursion && (
-                                <p className="mt-0.5 text-[11px] leading-snug text-emerald-800/80">
-                                  Recursion: {complexity.recursion}.
-                                </p>
-                              )}
-                            </div>
-                          )}
-                          <div className="mt-3 grid grid-cols-2 gap-2">
-                            <div className="rounded-lg border border-zinc-100 bg-zinc-50 p-2 text-center">
-                              <div className="font-mono text-lg font-semibold text-zinc-800">{insights.total}</div>
-                              <div className="text-[11px] text-zinc-500">steps</div>
-                            </div>
-                            <div className="rounded-lg border border-zinc-100 bg-zinc-50 p-2 text-center">
-                              <div className="font-mono text-lg font-semibold text-zinc-800">{insights.outputs}</div>
-                              <div className="text-[11px] text-zinc-500">output lines</div>
-                            </div>
-                            <div className="rounded-lg border border-zinc-100 bg-zinc-50 p-2 text-center">
-                              <div className="font-mono text-lg font-semibold text-zinc-800">{insights.uniqueLines}</div>
-                              <div className="text-[11px] text-zinc-500">lines executed</div>
-                            </div>
-                            <div className="rounded-lg border border-zinc-100 bg-zinc-50 p-2 text-center">
-                              <div className="font-mono text-lg font-semibold text-zinc-800">{insights.calls}</div>
-                              <div className="text-[11px] text-zinc-500">function calls</div>
-                            </div>
-                          </div>
-                          {insights.hot.length > 0 && (
-                            <div className="mt-3">
-                              <p className="mb-1.5 text-xs font-medium text-zinc-500">Hottest lines</p>
-                              <ul className="space-y-1.5">
-                                {insights.hot.map(([line, hits]) => (
-                                  <li key={line} className="flex items-center gap-2 text-xs">
-                                    <span className="w-10 shrink-0 font-mono text-zinc-500">L{line}</span>
-                                    <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-zinc-100">
-                                      <div
-                                        className="h-full rounded-full bg-emerald-500"
-                                        style={{ width: `${Math.max((hits / insights.maxHits) * 100, 6)}%` }}
-                                      />
-                                    </div>
-                                    <span className="w-8 shrink-0 text-right font-mono text-zinc-400">{hits}×</span>
-                                  </li>
-                                ))}
-                              </ul>
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </PopoverContent>
-                  </Popover>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="relative flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
-              {analyzing ? (
-                <div
-                  className="flex min-h-[420px] flex-1 flex-col items-center justify-center gap-5 rounded-lg border border-zinc-200 bg-white"
-                  aria-live="polite"
-                  aria-busy="true"
-                >
-                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
-                    <Loader2 className="h-7 w-7 animate-spin" />
-                  </div>
-                  <p className="text-sm font-medium text-zinc-600">
-                    Analyzing your {langLabel(language)}…
-                  </p>
-                  <div className="w-full max-w-sm space-y-2.5" aria-hidden="true">
-                    <div className="h-3 w-3/4 animate-pulse rounded-full bg-zinc-200" />
-                    <div className="h-3 w-full animate-pulse rounded-full bg-zinc-100" />
-                    <div className="h-3 w-2/3 animate-pulse rounded-full bg-zinc-100" />
-                    <div className="h-3 w-1/2 animate-pulse rounded-full bg-zinc-200" />
-                  </div>
-                </div>
-              ) : (flow || isSql) && steps.length > 0 ? (
-                <>
-                  <div className="min-h-[420px] flex-1 overflow-hidden rounded-lg border border-zinc-200 bg-white xl:h-auto">
-                    {isSql && sqlRun ? (
-                      <SqlTablesView
-                        run={sqlRun}
-                        stepIdx={Math.min(stepIdx, steps.length - 1)}
-                        onJump={(i) => {
-                          stop();
-                          setStepIdx(i);
-                        }}
-                      />
-                    ) : flow ? (
-                      <FlowChartCanvas
-                        flow={flow}
-                        activeNodeId={activeNodeId}
-                        visitedIds={visitedIds}
-                        selectedNodeId={selectedNodeId}
-                        onSelect={handleNodeClick}
-                        visual={visual}
-                      />
-                    ) : null}
-                  </div>
-
-                  {/* current step strip */}
-                  <div
-                    className={`rounded-lg border px-3 py-2 text-sm ${
-                      currentStep?.error
-                        ? "border-rose-300 bg-rose-50 text-rose-700"
-                        : "border-emerald-200 bg-emerald-50 text-emerald-800"
-                    }`}
-                    role="status"
-                    aria-live="polite"
-                  >
-                    {currentStep?.error ? (
-                      <span className="font-medium">Runtime error: {currentStep.error}</span>
-                    ) : (
-                      <span className="flex items-center gap-2">
-                        <MousePointerClick className="h-4 w-4 shrink-0 text-emerald-600" />
-                        <code key={stepIdx} className="strip-in truncate font-mono font-medium">{currentStep?.desc ?? "Ready"}</code>
-                        {pausedByBreakpoint && !playing && (
-                          <span
-                            className="flex shrink-0 items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
-                            role="status"
-                          >
-                            <CircleDot className="h-3 w-3" />
-                            breakpoint
-                          </span>
-                        )}
-                        {atEnd && !currentStep?.error && steps.length > 1 && !pausedByBreakpoint && (
-                          <span
-                            className="flex shrink-0 items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white"
-                            role="status"
-                          >
-                            <Flag className="h-3 w-3" />
-                            finished
-                          </span>
-                        )}
-                        {currentStep && currentStep.line > 0 && (
-                          <span className="ml-auto shrink-0 text-xs text-emerald-600/70">line {currentStep.line}</span>
-                        )}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* controls */}
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="h-11 w-11"
-                        onClick={() => {
-                          stop();
-                          setStepIdx(0);
-                        }}
-                        aria-label="Reset to first step"
-                      >
-                        <RotateCcw className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="h-11 w-11"
-                        onClick={() => {
-                          stop();
-                          setStepIdx((i) => Math.max(i - 1, 0));
-                        }}
-                        disabled={stepIdx <= 0}
-                        aria-label="Previous step"
-                      >
-                        <SkipBack className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          if (predictMode) return;
-                          if (atEnd) {
-                            setStepIdx(0);
-                            setPausedByBreakpoint(false);
-                            setPlaying(true);
-                          } else {
-                            setPausedByBreakpoint(false);
-                            setPlaying((p) => !p);
-                          }
-                        }}
-                        className="h-11 w-14 bg-emerald-600 text-white hover:bg-emerald-700"
-                        aria-label={predictMode ? "Play disabled in predict mode" : playing ? "Pause" : "Play"}
-                        title={predictMode ? "Playback is disabled while Predict mode is on" : undefined}
-                      >
-                        {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="h-11 w-11"
-                        onClick={requestNext}
-                        disabled={atEnd}
-                        aria-label="Next step"
-                      >
-                        <SkipForward className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="h-11 w-11"
-                        onClick={() => {
-                          stop();
-                          setStepIdx(Math.max(steps.length - 1, 0));
-                        }}
-                        disabled={atEnd}
-                        aria-label="Jump to last step"
-                        title="Jump to last step (End)"
-                      >
-                        <ChevronsRight className="h-4 w-4" />
-                      </Button>
-                    </div>
-
-                    <div className="flex min-w-[180px] flex-1 flex-col gap-1">
-                      <div className="flex items-center gap-3">
-                        <TimelineScrubber
-                          steps={steps}
-                          stepIdx={Math.min(stepIdx, steps.length - 1)}
-                          breakpoints={breakpoints}
-                          nodeKind={
-                            flow
-                              ? (id: string) => flow.nodes.get(id)?.kind
-                              : undefined
-                          }
-                          onJump={(i) => {
-                            stop();
-                            setStepIdx(i);
-                          }}
-                        />
-                        <span className="w-20 shrink-0 text-center font-mono text-xs text-zinc-500">
-                          {Math.min(stepIdx, steps.length - 1)}/{steps.length - 1}
-                        </span>
-                      </div>
-                    </div>
-
-                    <Select
-                      value={String(speedMs)}
-                      onValueChange={(v) => setSpeedMs(Number(v))}
-                    >
-                      <SelectTrigger className="h-11 w-[92px]" aria-label="Playback speed">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SPEEDS.map((s) => (
-                          <SelectItem key={s.value} value={s.value}>
-                            {s.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-
-                    {/* narration toggle */}
-                    <Button
-                      variant={narrate ? "default" : "outline"}
-                      size="icon"
-                      onClick={() => setNarrate((v) => !v)}
-                      className={`h-11 w-11 ${narrate ? "bg-emerald-600 text-white hover:bg-emerald-700" : ""}`}
-                      aria-pressed={narrate}
-                      aria-label="Narrate steps aloud"
-                      title="Narrate each step aloud (N) — uses your browser's speech synthesis"
-                    >
-                      {narrate ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                    </Button>
-
-                    {/* sound effects toggle */}
-                    <Button
-                      variant={sfxOn ? "default" : "outline"}
-                      size="icon"
-                      onClick={() => setSfxOn((v) => !v)}
-                      className={`h-11 w-11 ${sfxOn ? "bg-emerald-600 text-white hover:bg-emerald-700" : ""}`}
-                      aria-pressed={sfxOn}
-                      aria-label="Toggle sound effects"
-                      title="Sound effects (S) — blips for value changes, loop breaks, prints, calls and finish"
-                    >
-                      <AudioLines
-                        className={`h-4 w-4 transition-opacity ${sfxOn ? "" : "opacity-40"}`}
-                      />
-                    </Button>
-
-                    {/* loop playback toggle */}
-                    <Button
-                      variant={loop ? "default" : "outline"}
-                      size="icon"
-                      onClick={() => setLoop((v) => !v)}
-                      className={`h-11 w-11 ${loop ? "bg-emerald-600 text-white hover:bg-emerald-700" : ""}`}
-                      aria-pressed={loop}
-                      aria-label="Loop playback"
-                      title="Loop playback (L) — restart from step 1 when the end is reached"
-                    >
-                      <Repeat className="h-4 w-4" />
-                    </Button>
-
-                    {/* predict mode toggle + score */}
-                    <div className="flex items-center gap-2">
-                      <Button
-                        variant={predictMode ? "default" : "outline"}
-                        onClick={() => {
-                          setPredictMode((m) => !m);
-                          setPendingQ(null);
-                        }}
-                        className={`h-11 ${predictMode ? "bg-violet-600 text-white hover:bg-violet-700" : ""}`}
-                        aria-pressed={predictMode}
-                        title="Guess what happens next before each step"
-                      >
-                        <Target className="h-4 w-4" />
-                        <span className="ml-1.5 hidden sm:inline">Predict</span>
-                      </Button>
-                      {predictMode && (predScore.correct > 0 || predScore.wrong > 0) && (
-                        <div className="flex items-center gap-1.5 text-xs text-zinc-500" aria-label="Prediction score">
-                          <span className="flex items-center gap-0.5 text-emerald-600">
-                            <Check className="h-3.5 w-3.5" />
-                            {predScore.correct}
-                          </span>
-                          <span className="flex items-center gap-0.5 text-rose-500">
-                            <X className="h-3.5 w-3.5" />
-                            {predScore.wrong}
-                          </span>
-                          {predScore.streak >= 2 && (
-                            <span className="flex items-center gap-0.5 text-amber-600">
-                              <Flame className="h-3.5 w-3.5" />
-                              {predScore.streak}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="flex min-h-[420px] flex-1 flex-col items-center justify-center gap-5 rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-6 py-8 text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-600 shadow-inner">
-                    {isSql ? (
-                      <Table2 className="h-8 w-8" />
-                    ) : (
-                      <Workflow className="h-8 w-8 soft-pulse" />
-                    )}
-                  </div>
-                  <div className="max-w-md">
-                    <h2 className="text-base font-semibold text-zinc-700">
-                      {isSql ? "Your database canvas awaits" : "Nothing on the canvas yet"}
-                    </h2>
-                    <p className="mt-1 text-sm leading-relaxed text-zinc-500">
-                      {isSql
-                        ? "Run a query to watch rows appear, change and disappear table by table — with every step explained."
-                        : "Visualize your code to get a step-by-step flowchart with live variables, memory, call stack and console output."}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <Button
-                      size="sm"
-                      onClick={runVisualize}
-                      className="h-9 bg-emerald-600 text-white hover:bg-emerald-700"
-                      aria-label={runsLocally ? "Visualize code" : "Analyze code with AI"}
-                    >
-                      <Sparkles className="mr-2 h-4 w-4" />
-                      {runsLocally ? "Visualize now" : "Visualize with AI"}
-                    </Button>
-                    {langSamples[0] && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-9"
-                        onClick={() => loadSample(langSamples[0].id)}
-                        aria-label="Load an example program"
-                      >
-                        Load an example
-                      </Button>
-                    )}
-                  </div>
-                  <p className="text-xs text-zinc-400">
-                    Tip: press{" "}
-                    <kbd className="rounded border border-zinc-300 bg-white px-1 py-0.5 font-mono">
-                      Ctrl/⌘ + Enter
-                    </kbd>{" "}
-                    to visualize, or{" "}
-                    <kbd className="rounded border border-zinc-300 bg-white px-1 py-0.5 font-mono">?</kbd>{" "}
-                    for shortcuts
-                  </p>
-                </div>
-              )}
-
-              {/* prediction overlay covers the flowchart + controls */}
-              {pendingQ && (
-                <PredictionOverlay
-                  question={pendingQ}
-                  stepDesc={steps[Math.min(stepIdx + 1, steps.length - 1)]?.desc ?? ""}
-                  onResult={resolvePrediction}
-                  onSkip={skipPrediction}
-                />
-              )}
-            </CardContent>
-          </Card>
-
-          {/* ---------------------------- right: inspector ---------------------------- */}
-          <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)]">
-            <CardContent className="flex min-h-0 flex-1 flex-col px-4 py-4">
-              <Tabs value={sideTab} onValueChange={setSideTab} className="flex min-h-0 flex-1 flex-col gap-3">
-                <TabsList className="flex h-9 w-full items-center gap-0.5 overflow-x-auto sm:grid sm:grid-cols-10 sm:overflow-visible">
-                  <TabsTrigger value="vars" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Variables">Vars</TabsTrigger>
-                  <TabsTrigger value="console" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Console output">Output</TabsTrigger>
-                  <TabsTrigger value="memory" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Memory view">Memory</TabsTrigger>
-                  <TabsTrigger value="stack" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Call stack">Stack</TabsTrigger>
-                  <TabsTrigger value="tree" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Recursion tree">Tree</TabsTrigger>
-                  <TabsTrigger value="complexity" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Time complexity">Big-O</TabsTrigger>
-                  <TabsTrigger value="quiz" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Quiz mode">Quiz</TabsTrigger>
-                  <TabsTrigger value="ai" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="AI tutor">AI Tutor</TabsTrigger>
-                  <TabsTrigger value="progress" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="Learning progress">Progress</TabsTrigger>
-                  <TabsTrigger value="ai-providers" className="shrink-0 px-0.5 text-[11px] sm:px-1" title="AI Providers">
-                    <Settings className="h-3.5 w-3.5 mr-1" />
-                    AI Providers
-                  </TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="vars" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <div className="max-h-[300px] min-h-[200px] w-full overflow-y-auto rounded-lg border border-zinc-200 xl:max-h-none xl:h-full fc-scroll">
-                    {currentStep && currentStep.vars.length > 0 ? (
-                      <ul className="divide-y divide-zinc-100">
-                        {currentStep.vars.map((v) => (
-                          <li
-                            key={`${v.scope}-${v.name}`}
-                            className={`flex items-center justify-between gap-2 px-3 py-2.5 transition-colors ${
-                              changedNames.has(v.name) ? "bg-amber-50" : ""
-                            }`}
-                          >
-                            <div className="flex min-w-0 items-center gap-2">
-                              <VarHistory
-                                steps={steps}
-                                varName={v.name}
-                                scope={v.scope}
-                                currentStepIdx={stepIdx}
-                                onJump={(i) => {
-                                  stop();
-                                  setStepIdx(i);
-                                }}
-                              />
-                              <span
-                                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                                  v.scope === "global"
-                                    ? "bg-zinc-100 text-zinc-500"
-                                    : "bg-emerald-100 text-emerald-700"
-                                }`}
-                              >
-                                {v.scope === "global" ? "global" : v.scope}
-                              </span>
-                            </div>
-                            <code
-                              key={`${v.scope}-${v.name}-val-${stepIdx}`}
-                              className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-sm ${
-                                changedNames.has(v.name)
-                                  ? "bg-amber-200/70 text-amber-900 var-change"
-                                  : "bg-zinc-100 text-zinc-600"
-                              }`}
-                            >
-                              {v.value}
-                            </code>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="p-4 text-sm text-zinc-400">No variables yet. Step through the code to see state.</p>
-                    )}
-                  </div>
-                </TabsContent>
-
-                <TabsContent value="console" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <div
-                    ref={outputRef}
-                    className="min-h-[200px] w-full flex-1 overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900 p-3 font-mono text-[13px] xl:h-full fc-scroll"
-                  >
-                    {outputsSoFar.length > 0 ? (
-                      outputsSoFar.map((line, i) => (
-                        <div key={i} className="flex gap-2 leading-6">
-                          <span className="select-none text-zinc-600">{i + 1}.</span>
-                          <span className="whitespace-pre-wrap text-emerald-400">{line}</span>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-sm text-zinc-500">
-                        console.log output will appear here as the program runs...
-                      </p>
-                    )}
-                  </div>
-                </TabsContent>
-
-                <TabsContent value="memory" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <MemoryPanel
-                    vars={currentStep?.vars ?? []}
-                    changedNames={changedNames}
-                    prevVars={stepIdx > 0 ? steps[stepIdx - 1]?.vars : undefined}
-                  />
-                </TabsContent>
-
-                <TabsContent value="stack" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <CallStackPanel frames={currentStep?.stack} />
-                </TabsContent>
-
-                <TabsContent value="tree" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <RecursionTreePanel
-                    key={vizCode}
-                    calls={result?.calls}
-                    stepIdx={stepIdx}
-                    onJump={(i) => {
-                      stop();
-                      setStepIdx(i);
-                    }}
-                  />
-                </TabsContent>
-
-                <TabsContent value="complexity" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <ComplexityPanel
-                    key={vizCode}
-                    code={vizCode}
-                    language={language}
-                    report={complexity}
-                  />
-                </TabsContent>
-
-                <TabsContent value="quiz" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <QuizPanel
-                    key={vizCode}
-                    code={vizCode}
-                    language={language}
-                    output={allOutputs}
-                    onComplete={(correct, total) => award([{ type: "quiz", correct, total }])}
-                  />
-                </TabsContent>
-
-                <TabsContent value="ai" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <AiTutorPanel
-                    code={vizCode}
-                    language={language}
-                    stepDesc={currentStep?.desc}
-                    stepIndex={stepIdx}
-                    totalSteps={Math.max(steps.length - 1, 0)}
-                    nodeLabel={activeNodeId ? (flow?.nodes.get(activeNodeId)?.label ?? undefined) : undefined}
-                    nodeKind={activeNodeId ? (flow?.nodes.get(activeNodeId)?.kind ?? undefined) : undefined}
-                    vars={currentStep?.vars ?? []}
-                    output={outputsSoFar}
-                  />
-                </TabsContent>
-
-                <TabsContent value="progress" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <ProgressPanel
-                    learning={learning}
-                    challenge={
-                      dailyChallenge
-                        ? {
-                            title: dailyChallenge.title,
-                            language: langLabel(dailyChallenge.language),
-                            done: dailyDone,
-                            loaded: challengeLoaded,
-                          }
-                        : undefined
-                    }
-                    onLoadChallenge={() => dailyChallenge && loadSample(dailyChallenge.sampleId)}
-                  />
-                </TabsContent>
-
-                <TabsContent value="ai-providers" className="mt-0 flex min-h-0 flex-1 data-[state=inactive]:hidden">
-                  <AIProviderSettings />
-                </TabsContent>
-              </Tabs>
-            </CardContent>
-          </Card>
+          <InspectorPanel
+            sideTab={sideTab}
+            setSideTab={setSideTab}
+            currentStep={currentStep}
+            steps={steps}
+            stepIdx={stepIdx}
+            changedNames={changedNames}
+            flow={flow}
+            activeNodeId={activeNodeId}
+            language={language}
+            vizCode={vizCode}
+            allOutputs={allOutputs}
+            outputsSoFar={outputsSoFar}
+            complexity={complexity}
+            result={result}
+            breakpoints={breakpoints}
+            stop={stop}
+            setStepIdx={setStepIdx}
+            learning={learning}
+            dailyChallenge={dailyChallenge}
+            dailyDone={dailyDone}
+            challengeLoaded={challengeLoaded}
+            loadSample={loadSample}
+            award={award}
+          />
         </div>
       </main>
 
-      {/* keyboard shortcuts dialog */}
-      <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Keyboard className="h-4 w-4 text-emerald-600" />
-              Keyboard shortcuts
-            </DialogTitle>
-            <DialogDescription>Control playback without leaving the keyboard.</DialogDescription>
-          </DialogHeader>
-          <ul className="grid gap-2 text-sm">
-            {SHORTCUTS.map((s) => (
-              <li
-                key={s.keys}
-                className="flex items-center justify-between gap-3 rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-2"
-              >
-                <span className="text-zinc-600">{s.label}</span>
-                <kbd className="rounded border border-zinc-300 bg-white px-1.5 py-0.5 font-mono text-xs text-zinc-600">
-                  {s.keys}
-                </kbd>
-              </li>
-            ))}
-          </ul>
-        </DialogContent>
-      </Dialog>
+      <Dialogs
+        shortcutsOpen={shortcutsOpen}
+        setShortcutsOpen={setShortcutsOpen}
+        settingsOpen={settingsOpen}
+        setSettingsOpen={setSettingsOpen}
+        schemaOpen={schemaOpen}
+        setSchemaOpen={setSchemaOpen}
+        code={code}
+        toast={toast}
+      />
 
-      {/* AI settings dialog */}
-      <AISettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
-
-      {/* schema designer (SQL mode): DDL in, sample INSERTs out — mounted on
-          open so the DDL prefill always reflects the current editor code */}
-      {schemaOpen && (
-        <SchemaDesigner
-          open
-          onOpenChange={setSchemaOpen}
-          code={code}
-          onInsert={(inserts) => {
-            setCode((c) => `${c}\n\n${inserts}`);
-            toast({
-              title: "INSERTs appended",
-              description: "The generated rows were added to your editor — click Visualize to run them.",
-            });
-          }}
-        />
-      )}
-
-      {/* sticky footer */}
-      <footer className="mt-auto border-t border-zinc-200 bg-white">
-        <div className="mx-auto flex h-11 w-full max-w-[1680px] items-center justify-between px-4 text-xs text-zinc-400">
-          <span>Code Visualizer — step-through flowcharts, breakpoints, insights, shareable links &amp; AI tutoring</span>
-          <span className="hidden sm:inline">JavaScript &amp; SQL run in your browser. Python, C++ &amp; friends are simulated by AI before visualizing.</span>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 }
