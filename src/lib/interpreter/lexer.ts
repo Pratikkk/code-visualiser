@@ -61,9 +61,10 @@ export function tokenize(code: string): Token[] {
     // Numbers
     if (/\d/.test(ch)) {
       let start = i;
+      advance(); // consume current digit
       while (/\d/.test(peek())) advance();
       if (peek() === "." && /\d/.test(peek(1))) { advance(); while (/\d/.test(peek())) advance(); }
-      addToken("NUMBER", code.slice(start, i + 1));
+      addToken("NUMBER", code.slice(start, i));
       continue;
     }
 
@@ -84,6 +85,7 @@ export function tokenize(code: string): Token[] {
     // Identifiers / Keywords
     if (/[a-zA-Z_$]/.test(ch)) {
       let start = i;
+      advance(); // consume current char
       while (/[a-zA-Z0-9_$]/.test(peek())) advance();
       const value = code.slice(start, i);
       addToken(KEYWORDS.has(value) ? "KEYWORD" : "IDENTIFIER", value);
