@@ -111,10 +111,10 @@ export function selectModel(opts: AIChatOptions): string {
 
   // Get task-specific preferences (fallback models)
   const candidates = opts.taskType
-    ? TASK_MODEL_PREFERENCES[opts.taskType] ?? ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"]
-    : ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"];
+    ? TASK_MODEL_PREFERENCES[opts.taskType] ?? ["nemotron-3-ultra-550b-a55b"]
+    : ["nemotron-3-ultra-550b-a55b"];
 
-  return candidates[0] ?? "glm-5-3-flash";
+  return candidates[0] ?? "nemotron-3-ultra-550b-a55b";
 }
 
 /**
@@ -169,13 +169,10 @@ export async function chatCompletion(opts: AIChatOptions): Promise<string> {
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const completion = await provider.chatCompletion(
-      {
-        ...opts,
-        model: opts.modelId || provider.getDefaultModel(),
-      },
-      controller
-    );
+    const completion = await provider.chatCompletion({
+      ...opts,
+      modelId: opts.modelId || provider.getDefaultModel(),
+    });
 
     clearTimeout(timeoutId);
     return completion;
@@ -255,7 +252,7 @@ export async function* streamChatCompletion(opts: AIChatOptions): AsyncGenerator
 
   for await (const chunk of provider.streamChatCompletion({
     ...opts,
-    model: modelId,
+    modelId,
   })) {
     yield chunk;
   }
