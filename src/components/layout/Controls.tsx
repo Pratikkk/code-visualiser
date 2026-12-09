@@ -20,39 +20,41 @@ import {
   VolumeX,
   AudioLines,
   Repeat,
+  Target,
+  Check,
+  X,
+  Flame,
 } from "lucide-react";
 import { SPEEDS } from "@/lib/constants";
+import { TimelineScrubber } from "@/components/visualizer/TimelineScrubber";
 
 interface ControlsProps {
   stepIdx: number;
   steps: any[];
   atEnd: boolean;
   playing: boolean;
-  setPlaying: (playing: boolean) => void;
+  setPlaying: (playing: boolean | ((prev: boolean) => boolean)) => void;
   speedMs: number;
   setSpeedMs: (v: number) => void;
   narrate: boolean;
-  setNarrate: (v: boolean) => void;
+  setNarrate: (val: any) => void;
   sfxOn: boolean;
-  setSfxOn: (v: boolean) => void;
+  setSfxOn: (val: any) => void;
   loop: boolean;
-  setLoop: (v: boolean) => void;
+  setLoop: (val: any) => void;
   predictMode: boolean;
-  setPredictMode: (v: boolean) => void;
+  setPredictMode: (val: any) => void;
   predScore: { correct: number; wrong: number; streak: number; best: number };
   pendingQ: any;
   stop: () => void;
   requestNext: () => void;
-  setStepIdx: (idx: number) => void;
+  setStepIdx: (val: any) => void;
   setPausedByBreakpoint: (v: boolean) => void;
   pausedByBreakpoint: boolean;
-  setPredictMode: (v: boolean) => void;
-  setPendingQ: (q: any) => void;
-  predScore: { correct: number; wrong: number; streak: number; best: number };
-  setPredScore: (s: { correct: number; wrong: number; streak: number; best: number }) => void;
-  setStepIdx: (idx: number) => void;
-  steps: any[];
+  setPendingQ: (val: any) => void;
+  setPredScore: (val: any) => void;
   flow: any;
+  breakpoints: Set<number>;
 }
 
 export function Controls({
@@ -78,13 +80,10 @@ export function Controls({
   setStepIdx,
   setPausedByBreakpoint,
   pausedByBreakpoint,
-  setPredictMode,
   setPendingQ,
-  predScore,
   setPredScore,
-  setStepIdx,
-  steps: stepsProp,
   flow,
+  breakpoints,
 }: ControlsProps) {
   const resolvePrediction = useCallback(
     (correct: boolean) => {
