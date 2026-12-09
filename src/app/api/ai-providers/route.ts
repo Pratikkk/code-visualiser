@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
         if (!body.config) {
           return NextResponse.json({ error: "Provider config required" }, { status: 400 });
         }
-        if (!body.config.apiKey) {
+        if (!body.config.apiKey && body.config.type !== "custom") {
           return NextResponse.json({ error: "API key is required" }, { status: 400 });
         }
         if (!body.config.type) {
