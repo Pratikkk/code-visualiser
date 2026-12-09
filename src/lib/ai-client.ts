@@ -6,6 +6,7 @@
 
 import { getProviderRegistry } from "@/lib/ai-providers/registry";
 import { extractBalancedJsonSpan } from "@/lib/ai-json";
+import { isAbortLike } from "@/lib/ai-utils";
 
 // Re-export types from ai-providers
 export type {
@@ -35,25 +36,7 @@ export {
 // Re-export from ai-json for backward compatibility
 export { extractBalancedJsonSpan } from "@/lib/ai-json";
 
-/**
- * Check if an error is an abort/timeout error
- */
-export function isAbortLike(err: unknown): boolean {
-  if (!(err instanceof Error)) return false;
-  if (
-    err.name === "AbortError" ||
-    err.name === "APIUserAbortError" ||
-    err.name === "APIConnectionTimeoutError"
-  ) {
-    return true;
-  }
-  if (/abort|timed out/i.test(err.message)) return true;
-  const cause = (err as { cause?: unknown }).cause;
-  return (
-    cause instanceof Error &&
-    (cause.name === "AbortError" || /abort|timed out/i.test(cause.message))
-  );
-}
+export { isAbortLike } from "@/lib/ai-utils";
 
 /**
  * Estimate token count for code (rough: ~4 chars per token for code)

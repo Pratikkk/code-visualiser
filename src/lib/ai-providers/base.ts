@@ -5,7 +5,7 @@
 import OpenAI from "openai";
 import { AIProvider, AIProviderConfig, AIModel, AIChatOptions, AIMessage } from "./types";
 import { extractBalancedJsonSpan } from "../ai-json";
-import { isAbortLike } from "../ai-client";
+import { isAbortLike } from "../ai-utils";
 
 export abstract class BaseAIProvider implements AIProvider {
   protected config: AIProviderConfig;
