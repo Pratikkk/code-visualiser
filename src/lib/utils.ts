@@ -2,6 +2,9 @@
 // Utility functions
 // ---------------------------------------------------------------------------
 
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+
 import { buildShareUrl, decodeShare } from "@/lib/share";
 import { buildReportMarkdown, downloadMarkdown } from "@/lib/report";
 import { SAMPLES, type Language } from "@/lib/samples";
@@ -9,6 +12,10 @@ import { detectLanguage, confidenceLabel } from "@/lib/detect-language";
 import { makePrediction, PredictQuestion } from "@/lib/predict";
 import { toast } from "@/hooks/use-toast";
 import { award } from "@/lib/learning";
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
 
 export function copyShareLink(language: Language, code: string, toast: any, award: (events: any[]) => void) {
   const url = buildShareUrl(language, code);
