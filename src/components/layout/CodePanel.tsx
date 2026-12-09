@@ -78,7 +78,7 @@ export function CodePanel({
   const langSamples = useMemo(() => SAMPLES.filter((s) => s.language === language), [language]);
 
   return (
-    <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)]">
+    <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)] h-full w-full">
       <CardHeader className="px-4 pt-4 pb-2">
         <CardTitle className="flex items-center gap-2 text-sm text-zinc-700">
           <Code2 className="h-4 w-4 text-emerald-600" />

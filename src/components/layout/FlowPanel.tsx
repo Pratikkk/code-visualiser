@@ -172,7 +172,7 @@ export function FlowPanel({
   onLoadChallenge,
 }: FlowPanelProps) {
   return (
-    <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)]">
+    <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)] h-full w-full">
       <CardHeader className="flex-row items-center justify-between px-4 pt-4 pb-2">
         <CardTitle className="flex items-center gap-2 text-sm text-zinc-700">
           <Workflow className="h-4 w-4 text-emerald-600" />

@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+export const dynamic = "force-static";
 import { streamChatCompletion, getProviderRegistry } from "@/lib/ai-client";
 import { getAIConfigFromHeaders, createProviderFromHeaders } from "@/lib/ai-settings";
 import type { AIProvider } from "@/lib/ai-providers/types";

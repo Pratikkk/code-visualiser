@@ -3,6 +3,8 @@
 // Runs code in sandboxed containers
 // ---------------------------------------------------------------------------
 
+export const dynamic = "force-static";
+
 import { NextRequest, NextResponse } from "next/server";
 import { spawn } from "child_process";
 import { writeFile, mkdir, rm } from "fs/promises";

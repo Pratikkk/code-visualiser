@@ -138,7 +138,7 @@ export default function Home() {
       />
 
       <main className="mx-auto w-full max-w-[1680px] flex-1 px-4 py-4">
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[360px_minmax(0,1fr)_420px]">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[360px_minmax(0,1fr)_420px] h-full">
           <CodePanel
             language={language}
             setLanguage={setLanguage}

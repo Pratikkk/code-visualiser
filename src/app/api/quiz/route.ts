@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+export const dynamic = "force-static";
 import { chatCompletionWithFallback, estimateCodeTokens, detectCodeComplexity } from "@/lib/ai-client";
 import { parseAiJson, validateQuizQuestions } from "@/lib/ai-json";
 import { getProviderRegistry } from "@/lib/ai-providers";

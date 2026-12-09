@@ -74,7 +74,7 @@ export function InspectorPanel({
   const langLabel = (id: string) => LANGUAGES.find((l) => l.id === id)?.label ?? id;
 
   return (
-    <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)]">
+    <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)] h-full w-full">
       <CardContent className="flex min-h-0 flex-1 flex-col px-4 py-4">
         <Tabs value={sideTab} onValueChange={setSideTab} className="flex min-h-0 flex-1 flex-col gap-3">
           <TabsList className="flex h-9 w-full items-center gap-0.5 overflow-x-auto sm:grid sm:grid-cols-10 sm:overflow-visible">

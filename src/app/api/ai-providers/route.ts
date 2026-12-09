@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+export const dynamic = "force-static";
 import { getProviderRegistry } from "@/lib/ai-providers/registry";
 import type { AIProviderConfig } from "@/lib/ai-providers/types";
 

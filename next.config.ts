@@ -1,8 +1,13 @@
 import type { NextConfig } from "next";
 
+const repoName = "code-visualiser";
+
 const nextConfig: NextConfig = {
-  output: "standalone",
-  /* config options here */
+  output: "export",
+  images: { unoptimized: true },
+  basePath: process.env.GITHUB_ACTIONS ? `/${repoName}` : "",
+  assetPrefix: process.env.GITHUB_ACTIONS ? `/${repoName}/` : "",
+  trailingSlash: true,
   typescript: {
     ignoreBuildErrors: true,
   },
