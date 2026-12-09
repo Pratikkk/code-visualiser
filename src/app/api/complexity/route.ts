@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { streamChatCompletion, getProviderRegistry } from "@/lib/ai-client";
-import { buildAIHeaders } from "@/lib/ai-settings";
+import { getAIConfigFromHeaders, createProviderFromHeaders } from "@/lib/ai-settings";
+import type { AIProvider } from "@/lib/ai-providers/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -19,6 +20,7 @@ interface ComplexityBody {
     uniqueLines: number;
   };
   providerId?: string;
+  modelId?: string;
 }
 
 const LANGUAGES: Record<string, string> = {
@@ -67,30 +69,38 @@ Never invent behavior that is not in the provided data. If the static estimate m
       .filter(Boolean)
       .join("\n");
 
-    // Extract AI config from headers (BYOK)
-    const aiHeaders = buildAIHeaders();
-    const providerId = body.providerId || aiHeaders["x-ai-model"] || "";
-    const modelId = aiHeaders["x-ai-model"] || "";
+    // Extract AI config from request headers (BYOK)
+    const byokConfig = getAIConfigFromHeaders(req.headers);
+    const byokProvider = createProviderFromHeaders(req.headers);
 
     const encoder = new TextEncoder();
     const registry = await getProviderRegistry();
-    
-    // Determine which provider to use
-    const resolvedProviderId = providerId || registry.getDefaultProvider()?.id;
-    if (!resolvedProviderId) {
-      return new Response(JSON.stringify({ error: "No AI provider configured. Please add an AI provider in settings." }), { 
-        status: 400,
-        headers: { "Content-Type": "application/json" }
-      });
-    }
 
-    const registry2 = await getProviderRegistry();
-    const provider = registry2.getProvider(resolvedProviderId);
-    if (!provider || !provider.isAvailable()) {
-      return new Response(JSON.stringify({ error: "AI provider is not available or not configured" }), { 
-        status: 400,
-        headers: { "Content-Type": "application/json" }
-      });
+    // Determine which provider to use: BYOK headers take precedence,
+    // then body.providerId, then registry default
+    let provider: AIProvider | undefined;
+    let resolvedModelId: string | undefined;
+
+    if (byokProvider) {
+      provider = byokProvider;
+      resolvedModelId = byokConfig.model || undefined;
+    } else {
+      const resolvedProviderId = body.providerId || registry.getDefaultProvider()?.id;
+      if (!resolvedProviderId) {
+        return new Response(JSON.stringify({ error: "No AI provider configured. Please add an AI provider in settings." }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const registry2 = await getProviderRegistry();
+      provider = registry2.getProvider(resolvedProviderId);
+      if (!provider || !provider.isAvailable()) {
+        return new Response(JSON.stringify({ error: `AI provider '${resolvedProviderId}' is not available or not configured` }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      resolvedModelId = body.modelId || undefined;
     }
 
     const aiStream = await provider.streamChatCompletion({
@@ -101,7 +111,7 @@ Never invent behavior that is not in the provided data. If the static estimate m
       taskType: "complexity",
       temperature: 0.5,
       max_tokens: 1024,
-      modelId: modelId || undefined,
+      modelId: resolvedModelId,
     });
 
     const stream = new ReadableStream<string>({
