@@ -4,7 +4,7 @@
 
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { VarHistory } from "@/components/visualizer/VarHistory";
@@ -17,6 +17,7 @@ import { AiTutorPanel } from "@/components/visualizer/AiTutorPanel";
 import { ProgressPanel } from "@/components/visualizer/ProgressPanel";
 import { AIProviderSettings } from "@/components/settings/AIProviderSettings";
 import { Settings } from "lucide-react";
+import { LANGUAGES } from "@/lib/samples";
 
 interface InspectorPanelProps {
   sideTab: string;
@@ -69,6 +70,9 @@ export function InspectorPanel({
   loadSample,
   award,
 }: InspectorPanelProps) {
+  const outputRef = useRef<HTMLDivElement>(null);
+  const langLabel = (id: string) => LANGUAGES.find((l) => l.id === id)?.label ?? id;
+
   return (
     <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)]">
       <CardContent className="flex min-h-0 flex-1 flex-col px-4 py-4">
