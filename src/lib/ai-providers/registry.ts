@@ -103,7 +103,7 @@ export class ProviderRegistryImpl implements ProviderRegistry {
     this.configs.set(provider.id, {
       id: provider.id,
       name: provider.name,
-      type: provider.type,
+      type: provider.type as AIProviderConfig["type"],
       models: provider.getModels(),
       defaultModel: provider.getDefaultModel(),
       enabled: true,
@@ -232,7 +232,7 @@ export const providerTemplates = {
     baseUrl: "https://integrate.api.nvidia.com/v1",
     enabled: true,
     models: [],
-    defaultModel: "z-ai/glm-5.3-flash",
+    defaultModel: "nvidia/nemotron-3-ultra-550b-a55b",
     ...options,
   }),
 
