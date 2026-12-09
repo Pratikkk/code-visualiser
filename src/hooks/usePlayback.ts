@@ -82,7 +82,6 @@ export function usePlayback({
   }, [narrate, stepIdx, steps]);
 
   // sound effects
-  const prevSfxStepRef = useRef(-1);
   useEffect(() => {
     const prev = prevSfxStepRef.current;
     prevSfxStepRef.current = stepIdx;
