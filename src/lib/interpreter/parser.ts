@@ -27,11 +27,11 @@ export class Parser {
 
   constructor(tokens: Token[]) { this.tokens = tokens; }
 
-  parse(): Program {
+parse(): Program {
     const body: ASTNode[] = [];
-    while (!this.check("EOF")) body.push(this.statement());
+    while (!this.isAtEnd()) body.push(this.statement());
     return { type: "Program", body };
-  }
+}
 
   private statement(): ASTNode {
     if (this.match("KEYWORD", "let") || this.match("KEYWORD", "const") || this.match("KEYWORD", "var")) {
@@ -205,9 +205,9 @@ export class Parser {
         }
         this.consume("PUNCTUATION", ")");
         expr = { type: "CallExpression", callee: expr, arguments: args };
-      } else if (this.match("PUNCTUATION", ".")) {
-        const prop = this.consume("IDENTIFIER", "Expected property name").value;
-        expr = { type: "MemberExpression", object: expr, property: { type: "Identifier", name: prop } };
+      }       else if (this.match("PUNCTUATION", ".")) {
+        const propTok = this.consume(["IDENTIFIER", "KEYWORD"], "Expected property name");
+        expr = { type: "MemberExpression", object: expr, property: { type: "Identifier", name: propTok.value } };
       } else break;
     }
     return expr;
@@ -220,6 +220,7 @@ export class Parser {
     if (this.match("KEYWORD", "false")) return { type: "Literal", value: false };
     if (this.match("KEYWORD", "null")) return { type: "Literal", value: null };
     if (this.match("IDENTIFIER")) return { type: "Identifier", name: this.previous().value };
+    if (this.match("KEYWORD", "console")) return { type: "Identifier", name: "console" };
     if (this.match("PUNCTUATION", "(")) {
       const expr = this.expression();
       this.consume("PUNCTUATION", ")");
@@ -239,8 +240,12 @@ export class Parser {
     return token.type === type && (value === undefined || token.value === value);
   }
 
-  private consume(type: TokenType, message: string): Token {
-    if (this.check(type)) return this.advance();
+  private consume(type: TokenType | TokenType[], message: string): Token {
+    const types = Array.isArray(type) ? type : [type];
+    if (!this.isAtEnd()) {
+      const token = this.peek();
+      if (types.some((t) => token.type === t)) return this.advance();
+    }
     throw new Error(`${message} at line ${this.peek().line}`);
   }
 
