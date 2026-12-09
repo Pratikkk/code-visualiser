@@ -24,11 +24,19 @@ import {
   Wand2,
   Undo2,
   Redo2,
+  Cpu,
+  Globe,
+  Terminal,
+  CheckCircle,
+  AlertCircle,
+  Info,
 } from "lucide-react";
 import { CodeEditor } from "@/components/visualizer/CodeEditor";
 import { RuntimeStatus } from "@/components/visualizer/RuntimeStatus";
 import { LANG_HINTS, SPEEDS, langLabel } from "@/lib/constants";
 import { SAMPLES, type Language } from "@/lib/samples";
+import { useRuntime } from "@/hooks/useRuntime";
+import { Badge } from "@/components/ui/badge";
 
 interface CodePanelProps {
   language: Language;
@@ -76,14 +84,79 @@ export function CodePanel({
   redo,
 }: CodePanelProps) {
   const langSamples = useMemo(() => SAMPLES.filter((s) => s.language === language), [language]);
+  const { getStatus, isAvailable, initialize, loading, errors } = useRuntime();
+  const status = language ? getStatus(language as any) : null;
+  const isAvailableNow = status ? isAvailable(language as any) : false;
+  const isInitializing = loading[language as any];
+  const hasError = errors[language as any];
+
+  const handleInitialize = async () => {
+    if (language) {
+      await initialize(language as any);
+    }
+  };
+
+  const getRuntimeBadge = () => {
+    if (!status) return null;
+    const isAvailableNow = status.available;
+    const isInitializing = loading[language as any];
+    const hasError = errors[language as any];
+
+    if (hasError) {
+      return <Badge variant="destructive" className="text-xs"><AlertCircle className="h-3 w-3 mr-1" /> Error</Badge>;
+    }
+    if (loading[language as any]) {
+      return <Badge variant="secondary" className="text-xs"><Loader2 className="h-3 w-3 mr-1 animate-spin" /> Initializing...</Badge>;
+    }
+    if (status.available) {
+      return <Badge variant="default" className="text-xs"><CheckCircle className="h-3 w-3 mr-1" /> Ready</Badge>;
+    }
+    return <Badge variant="outline" className="text-xs"><Info className="h-3 w-3 mr-1" /> Not Loaded</Badge>;
+  };
+
+  const getRuntimeTypeBadge = () => {
+    if (!status) return null;
+    if (status.info?.type === "wasm") {
+      return <Badge variant="secondary" className="text-xs"><Cpu className="h-3 w-3 mr-1" /> WASM</Badge>;
+    }
+    if (status.info?.type === "server") {
+      return <Badge variant="secondary" className="text-xs"><Globe className="h-3 w-3 mr-1" /> Server</Badge>;
+    }
+    if (status.info?.type === "native") {
+      return <Badge variant="secondary" className="text-xs"><Terminal className="h-3 w-3 mr-1" /> Native</Badge>;
+    }
+    return null;
+  };
 
   return (
     <Card className="flex flex-col border-zinc-200 shadow-sm xl:h-[calc(100vh-8.5rem)] h-full w-full">
       <CardHeader className="px-4 pt-4 pb-2">
-        <CardTitle className="flex items-center gap-2 text-sm text-zinc-700">
-          <Code2 className="h-4 w-4 text-emerald-600" />
-          Your code
-        </CardTitle>
+        <div className="flex items-center justify-between gap-2">
+          <CardTitle className="flex items-center gap-2 text-sm text-zinc-700">
+            <Code2 className="h-4 w-4 text-emerald-600" />
+            Your code
+          </CardTitle>
+          
+          {/* Compact runtime status badge */}
+          {status && (
+            <div className="flex items-center gap-2">
+              {getRuntimeBadge()}
+              {getRuntimeTypeBadge()}
+              {!status.available && !loading[language as any] && !errors[language as any] && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => initialize(language as any)}
+                  disabled={loading[language as any]}
+                >
+                  Initialize
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+        
         <div className="mt-2 grid grid-cols-2 gap-2">
           <Select value={language} onValueChange={setLanguage}>
             <SelectTrigger className="h-9 w-full" aria-label="Programming language">
@@ -111,52 +184,45 @@ export function CodePanel({
               ))}
             </SelectContent>
           </Select>
+        </div>
+        
+        <div className="mt-2 flex gap-2">
           <SecondaryButton
             size="sm"
             onClick={autoDetectLanguage}
-            className="col-span-2 w-full"
+            className="flex-1"
             aria-label="Auto-detect language from the code"
             title="Auto-detect the language of your code"
           >
             <Wand2 className="mr-2 h-4 w-4" />
-            Auto-detect language
+            Detect Language
           </SecondaryButton>
-        </div>
-        
-        {/* Runtime Status */}
-        <div className="mt-3">
-          <RuntimeStatus 
-            language={language} 
-            compact={false}
-            showDetails={false}
-          />
-        </div>
-        
-        <div className="mt-2 flex gap-1">
-          <SecondaryButton
-            size="sm"
-            onClick={undo}
-            disabled={!canUndo}
-            className="size-9 p-0"
-            title="Undo last breakpoint toggle (⌘Z / Ctrl+Z)"
-            aria-label="Undo breakpoint"
-          >
-            <Undo2 className="h-4 w-4" />
-          </SecondaryButton>
-          <SecondaryButton
-            size="sm"
-            onClick={redo}
-            disabled={!canRedo}
-            className="size-9 p-0"
-            title="Redo last undone breakpoint toggle (⌘⇧Z / Ctrl+Y)"
-            aria-label="Redo breakpoint"
-          >
-            <Redo2 className="h-4 w-4" />
-          </SecondaryButton>
+          <div className="flex gap-1">
+            <SecondaryButton
+              size="sm"
+              onClick={undo}
+              disabled={!canUndo}
+              className="size-9 p-0"
+              title="Undo last breakpoint toggle (⌘Z / Ctrl+Z)"
+              aria-label="Undo breakpoint"
+            >
+              <Undo2 className="h-4 w-4" />
+            </SecondaryButton>
+            <SecondaryButton
+              size="sm"
+              onClick={redo}
+              disabled={!canRedo}
+              className="size-9 p-0"
+              title="Redo last undone breakpoint toggle (⌘⇧Z / Ctrl+Y)"
+              aria-label="Redo breakpoint"
+            >
+              <Redo2 className="h-4 w-4" />
+            </SecondaryButton>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4">
-        <div className="flex min-h-[260px] flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col">
           <CodeEditor
             code={code}
             onChange={setCode}
