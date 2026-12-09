@@ -26,6 +26,7 @@ import {
   Redo2,
 } from "lucide-react";
 import { CodeEditor } from "@/components/visualizer/CodeEditor";
+import { RuntimeStatus } from "@/components/visualizer/RuntimeStatus";
 import { LANG_HINTS, SPEEDS, langLabel } from "@/lib/constants";
 import { SAMPLES, type Language } from "@/lib/samples";
 
@@ -121,6 +122,16 @@ export function CodePanel({
             Auto-detect language
           </SecondaryButton>
         </div>
+        
+        {/* Runtime Status */}
+        <div className="mt-3">
+          <RuntimeStatus 
+            language={language} 
+            compact={false}
+            showDetails={false}
+          />
+        </div>
+        
         <div className="mt-2 flex gap-1">
           <SecondaryButton
             size="sm"

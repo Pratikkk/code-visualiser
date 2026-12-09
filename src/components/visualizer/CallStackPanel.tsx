@@ -29,18 +29,18 @@ export function CallStackPanel({ frames }: Props) {
       <div className="flex flex-col-reverse gap-2">
         {list.map((f, i) => (
           <div
-            key={`${f.fn}-${i}`}
+            key={`${f.funcName}-${i}`}
             className={`rounded-lg border px-3 py-2 ${
               i === list.length - 1
                 ? "border-emerald-300 bg-emerald-50 shadow-sm"
                 : "border-zinc-200 bg-zinc-50"
             }`}
             style={{ marginLeft: `${i * 10}px` }}
-            aria-label={`Stack frame ${i + 1}: ${f.fn}(${f.args})`}
+            aria-label={`Stack frame ${i + 1}: ${f.funcName}(${f.params.join(", ")})`}
           >
             <div className="flex items-center justify-between gap-2">
               <code className="truncate font-mono text-sm font-semibold text-zinc-700">
-                {f.fn}({f.args})
+                {f.funcName}({f.params.join(", ")})
               </code>
               {i === list.length - 1 && (
                 <span className="shrink-0 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-medium text-white">

@@ -6,6 +6,7 @@ import { tokenize } from "./lexer";
 import { Parser } from "./parser";
 import { Tracer, type TraceStep } from "./tracer";
 import { buildFlowchart, type FlowGraph, type FlowNode, type FlowEdge } from "./flowchart";
+import type { VarSnapshot } from "./tracer";
 
 export interface Step {
   id: string;
@@ -20,6 +21,7 @@ export interface Step {
 export interface CompileResult {
   steps: Step[];
   flow: FlowGraph | null;
+  calls: CallNode[];
   parseError: { line: number; message: string } | null;
 }
 
@@ -42,13 +44,14 @@ export function compileAndTrace(code: string): CompileResult {
       edgeId: s.edgeId,
     }));
 
-    return { steps, flow, parseError: null };
+    return { steps, flow, calls: [], parseError: null };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Parse error";
     const lineMatch = message.match(/line (\d+)/i);
     return {
       steps: [],
       flow: null,
+      calls: [],
       parseError: { line: lineMatch ? parseInt(lineMatch[1], 10) : 1, message },
     };
   }
@@ -63,4 +66,6 @@ export { tokenize } from "./lexer";
 export { buildFlowchart } from "./flowchart";
 
 // Re-export constants and types needed by FlowChartCanvas and ai-trace
-export { COL_W, ROW_H, Flowchart, FlowSection, ExecStep, StackFrame, CallNode } from "./flowchart";
+export type { Flowchart, FlowSection, ExecStep, StackFrame, CallNode } from "./flowchart";
+export type { VarSnapshot } from "./tracer";
+export { COL_W, ROW_H } from "./flowchart";

@@ -8,7 +8,7 @@ export const COL_W = 240;
 export const ROW_H = 100;
 
 export interface FlowNode {
-  kind: "start" | "process" | "decision" | "io" | "return" | "end";
+  kind: "start" | "process" | "decision" | "io" | "return" | "end" | "break" | "continue" | "join";
   label: string;
   line: number;
   col: number;
@@ -17,16 +17,27 @@ export interface FlowNode {
 }
 
 export interface FlowEdge {
+  id: string;
   from: string;
   to: string;
-  kind: "main" | "loop" | "call" | "return" | "true" | "false";
+  kind: "main" | "loop" | "call" | "return" | "true" | "false" | "break";
   label?: string;
+}
+
+export interface FlowSection {
+  id: string;
+  label: string;
+  kind: "main" | "function";
+  startY: number;
+  height: number;
+  cols: number;
 }
 
 export interface FlowGraph {
   nodes: Map<string, FlowNode>;
   edges: Map<string, FlowEdge>;
   mainEndId: string | undefined;
+  sections: FlowSection[];
 }
 
 export type Flowchart = FlowGraph;
@@ -51,10 +62,14 @@ export interface StackFrame {
 }
 
 export interface CallNode {
-  id: string;
-  funcName: string;
-  parentId: string | null;
+  id: number;
+  fn: string;
+  args: string;
+  parentId: number | null;
   children: CallNode[];
+  ret: string | null;
+  enterStep: number;
+  exitStep: number | null;
 }
 
 export function buildFlowchart(steps: TraceStep[]): FlowGraph {
@@ -89,7 +104,8 @@ export function buildFlowchart(steps: TraceStep[]): FlowGraph {
 
   const firstKey = `${steps[0]?.line}:${steps[0]?.desc}`;
   if (firstKey && nodeIdMap.has(firstKey)) {
-    edges.set(`e${++edgeCounter}`, { from: startId, to: nodeIdMap.get(firstKey)!, kind: "main" });
+    const edgeId = `e${++edgeCounter}`;
+    edges.set(edgeId, { id: edgeId, from: startId, to: nodeIdMap.get(firstKey)!, kind: "main" });
   }
 
   let prevFlowId = nodeIdMap.get(firstKey);
@@ -97,7 +113,8 @@ export function buildFlowchart(steps: TraceStep[]): FlowGraph {
     const key = `${steps[i].line}:${steps[i].desc}`;
     const currFlowId = nodeIdMap.get(key);
     if (prevFlowId && currFlowId && prevFlowId !== currFlowId) {
-      edges.set(`e${++edgeCounter}`, { from: prevFlowId, to: currFlowId, kind: "main" });
+      const edgeId = `e${++edgeCounter}`;
+      edges.set(edgeId, { id: edgeId, from: prevFlowId, to: currFlowId, kind: "main" });
     }
     prevFlowId = currFlowId;
   }
@@ -105,10 +122,33 @@ export function buildFlowchart(steps: TraceStep[]): FlowGraph {
   const lastKey = `${steps[steps.length - 1]?.line}:${steps[steps.length - 1]?.desc}`;
   const lastFlowId = nodeIdMap.get(lastKey);
   if (lastFlowId) {
-    edges.set(`e${++edgeCounter}`, { from: lastFlowId, to: endId, kind: "main" });
+    const edgeId = `e${++edgeCounter}`;
+    edges.set(edgeId, { id: edgeId, from: lastFlowId, to: endId, kind: "main" });
   }
 
-  return { nodes, edges, mainEndId: endId };
+  // Build sections from nodes
+  const sectionIds: string[] = [];
+  for (const node of nodes.values()) {
+    if (!sectionIds.includes(node.section)) sectionIds.push(node.section);
+  }
+  const sections: FlowSection[] = [];
+  let y = 0;
+  let width = 0;
+  for (const secId of sectionIds) {
+    const secNodes = [...nodes.values()].filter((n) => n.section === secId);
+    const maxRow = Math.max(...secNodes.map((n) => n.row));
+    const maxCol = Math.max(...secNodes.map((n) => n.col));
+    const isMain = secId === "main";
+    const label = isMain ? "main program" : secId.replace(/^fn:/, "");
+    const titleH = 34;
+    const startY = y + titleH;
+    const height = (maxRow + 1) * ROW_H + 28;
+    sections.push({ id: secId, label, kind: isMain ? "main" : "function", startY, height, cols: maxCol + 1 });
+    y = startY + height + 40;
+    width = Math.max(width, (maxCol + 1) * COL_W);
+  }
+
+  return { nodes, edges, mainEndId: endId, sections };
 }
 
 function inferKind(step: TraceStep): FlowNode["kind"] {

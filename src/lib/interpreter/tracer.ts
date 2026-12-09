@@ -22,7 +22,7 @@ export interface CallFrame {
   returnAddr: number;
 }
 
-interface VarSnapshot {
+export interface VarSnapshot {
   name: string;
   value: string;
   scope: string;

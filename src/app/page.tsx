@@ -256,6 +256,7 @@ export default function Home() {
         schemaOpen={schemaOpen}
         setSchemaOpen={setSchemaOpen}
         code={code}
+        setCode={setCode}
         toast={toast}
       />
 

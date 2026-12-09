@@ -187,12 +187,12 @@ export function FlowChartCanvas({ flow, activeNodeId, visitedIds, selectedNodeId
 
   const geomOf = useMemo(() => {
     const m = new Map<string, Geom>();
-    for (const node of flow.nodes.values()) {
+    for (const [nodeId, node] of flow.nodes.entries()) {
       const sec = sectionMap.get(node.section)!;
       const size = SIZES[node.kind] ?? SIZES.process;
       const cx = node.col * COL_W + COL_W / 2;
       const cy = sec.startY + node.row * ROW_H + ROW_H / 2;
-      m.set(node.id, { cx, cy, w: size.w, h: size.h, top: cy - size.h / 2, bottom: cy + size.h / 2, left: cx - size.w / 2, right: cx + size.w / 2 });
+      m.set(nodeId, { cx, cy, w: size.w, h: size.h, top: cy - size.h / 2, bottom: cy + size.h / 2, left: cx - size.w / 2, right: cx + size.w / 2 });
     }
     return m;
   }, [flow, sectionMap]);
@@ -218,12 +218,12 @@ export function FlowChartCanvas({ flow, activeNodeId, visitedIds, selectedNodeId
   // Pre-compute edge geometries to avoid recalculation on every render
   const edgeGeometries = useMemo(() => {
     const result = new Map<string, { d: string; lp?: [number, number]; from: Geom; to: Geom }>();
-    for (const edge of flow.edges) {
+    for (const [edgeId, edge] of flow.edges.entries()) {
       const from = geomOf.get(edge.from);
       const to = geomOf.get(edge.to);
       if (!from || !to) continue;
       const { d, lp } = edgeGeometry(edge, from, to);
-      result.set(edge.id, { d, lp, from, to });
+      result.set(edgeId, { d, lp, from, to });
     }
     return result;
   }, [flow, geomOf]);
@@ -231,13 +231,13 @@ export function FlowChartCanvas({ flow, activeNodeId, visitedIds, selectedNodeId
   // Pre-compute node geometries
   const nodeGeoms = useMemo(() => {
     const result = new Map<string, { g: Geom; c: ReturnType<typeof nodeFill>; lines: string[]; textY: number }>();
-    for (const node of flow.nodes.values()) {
-      const g = geomOf.get(node.id)!;
+    for (const [nodeId, node] of flow.nodes.entries()) {
+      const g = geomOf.get(nodeId)!;
       const c = nodeFill(node.kind, false, false);
       const lines = wrapLabel(node.label, node.kind === "decision" ? 17 : 22);
       const lineH = 15;
       const textY = g.cy - ((lines.length - 1) * lineH) / 2 + 4;
-      result.set(node.id, { g, c, lines, textY });
+      result.set(nodeId, { g, c, lines, textY });
     }
     return result;
   }, [flow, geomOf]);
@@ -272,17 +272,17 @@ export function FlowChartCanvas({ flow, activeNodeId, visitedIds, selectedNodeId
             ))}
 
             {/* edges - use precomputed geometries */}
-            {flow.edges.map((edge) => {
-              const geom = edgeGeometries.get(edge.id);
+            {Array.from(flow.edges.entries()).map(([edgeId, edge]) => {
+              const geom = edgeGeometries.get(edgeId);
               if (!geom) return null;
               const { d, lp, from, to } = geom;
               const isActive = activeNodeId != null && (edge.from === activeNodeId || edge.to === activeNodeId);
-              const isTrail = !isActive && visual?.traversedEdges.has(edge.id) === true && (edge.kind === "main" || edge.kind === "false");
+              const isTrail = !isActive && visual?.traversedEdges.has(edgeId) === true && (edge.kind === "main" || edge.kind === "false");
               const stroke = edge.kind === "loop" ? "#f59e0b" : edge.kind === "break" ? "#fb7185" : isActive ? "#059669" : isTrail ? "#34d399" : "#a8a29e";
               const marker = edge.kind === "loop" ? "url(#arrow-loop)" : edge.kind === "break" ? "url(#arrow-break)" : isActive || isTrail ? "url(#arrow-active)" : "url(#arrow)";
               const dash = edge.kind === "loop" || edge.kind === "break" ? "6 4" : undefined;
               return (
-                <g key={edge.id}>
+                <g key={edgeId}>
                   <path d={d} fill="none" stroke={stroke} strokeWidth={isActive ? 2.4 : isTrail ? 2 : 1.6} markerEnd={marker} strokeDasharray={dash} />
                   {edge.label && lp && <text x={lp[0]} y={lp[1]} fontSize={11} fontWeight={700} className={edge.label === "true" ? "fill-emerald-600" : "fill-rose-500"}>{edge.label === "true" ? "T" : "F"}</text>}
                 </g>
@@ -290,14 +290,14 @@ export function FlowChartCanvas({ flow, activeNodeId, visitedIds, selectedNodeId
             })}
 
             {/* nodes - use precomputed geometries */}
-            {[...flow.nodes.values()].map((node) => {
-              const nodeGeom = nodeGeoms.get(node.id)!;
+            {Array.from(flow.nodes.entries()).map(([nodeId, node]) => {
+              const nodeGeom = nodeGeoms.get(nodeId)!;
               const { g, lines, textY } = nodeGeom;
-              const active = node.id === activeNodeId;
-              const visited = visitedIds.has(node.id) && !active;
-              const selected = node.id === selectedNodeId;
+              const active = nodeId === activeNodeId;
+              const visited = visitedIds.has(nodeId) && !active;
+              const selected = nodeId === selectedNodeId;
               const c = nodeFill(node.kind, active, visited);
-              const common = { id: "fc-node-" + node.id, onClick: () => onSelect(node.id), className: "cursor-pointer transition-all duration-200 " + (active ? "fc-active" : ""), style: active ? { filter: "drop-shadow(0 0 6px rgba(5,150,105,0.55))" } : undefined };
+              const common = { id: "fc-node-" + nodeId, onClick: () => onSelect(nodeId), className: "cursor-pointer transition-all duration-200 " + (active ? "fc-active" : ""), style: active ? { filter: "drop-shadow(0 0 6px rgba(5,150,105,0.55))" } : undefined };
 
               let shape: React.ReactNode;
               if (node.kind === "decision") { shape = <polygon points={g.cx + "," + g.top + " " + g.right + "," + g.cy + " " + g.cx + "," + g.bottom + " " + g.left + "," + g.cy} fill={c.fill} stroke={c.stroke} strokeWidth={active || selected ? 2.5 : 1.5} />; }
@@ -307,11 +307,11 @@ export function FlowChartCanvas({ flow, activeNodeId, visitedIds, selectedNodeId
               else { shape = <rect x={g.left} y={g.top} width={g.w} height={g.h} rx={node.kind === "break" || node.kind === "continue" ? 10 : 8} fill={c.fill} stroke={c.stroke} strokeWidth={active || selected ? 2.5 : 1.5} />; }
 
               return (
-                <g key={node.id} {...common} role="button" aria-label={node.label || node.kind}>
+                <g key={nodeId} {...common} role="button" aria-label={node.label || node.kind}>
                   {shape}
                   {lines.map((ln, i) => <text key={i} x={g.cx} y={textY + i * 15} textAnchor="middle" fontSize={node.kind === "break" || node.kind === "continue" ? 11 : 12.5} fontWeight={active ? 700 : 500} className="pointer-events-none select-none" fill={c.text} fontFamily="var(--font-geist-mono), ui-monospace, monospace">{ln}</text>)}
                   {(() => {
-                    const pills = visual?.badges?.get(node.id);
+                    const pills = visual?.badges?.get(nodeId);
                     if (!pills || pills.length === 0) return null;
                     const pillH = 17; const gap = 5; const fs = 10;
                     const widths = pills.map((p) => p.text.length * 5.7 + 14);

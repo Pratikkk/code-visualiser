@@ -18,6 +18,7 @@ interface DialogsProps {
   schemaOpen: boolean;
   setSchemaOpen: (open: boolean) => void;
   code: string;
+  setCode: (code: string | ((prev: string) => string)) => void;
   toast: any;
 }
 
@@ -29,6 +30,7 @@ export function Dialogs({
   schemaOpen,
   setSchemaOpen,
   code,
+  setCode,
   toast,
 }: DialogsProps) {
   return (
@@ -70,7 +72,7 @@ export function Dialogs({
           onOpenChange={setSchemaOpen}
           code={code}
           onInsert={(inserts) => {
-            setCode((c) => `${c}\n\n${inserts}`);
+            setCode((c: string) => `${c}\n\n${inserts}`);
             toast({
               title: "INSERTs appended",
               description: "The generated rows were added to your editor — click Visualize to run them.",
