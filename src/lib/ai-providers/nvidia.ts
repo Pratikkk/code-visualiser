@@ -23,16 +23,6 @@ export class NvidiaProvider extends BaseAIProvider {
   getModels(): AIModel[] {
     return this.config.models.length > 0 ? this.config.models : [
       {
-        id: "z-ai/glm-5.3-flash",
-        name: "GLM 5 3 Flash",
-        contextWindow: 1_000_000,
-        supportsJsonMode: false,
-        speedTier: "fast",
-        maxTokens: 12_288,
-        inputCostPer1k: 0,
-        outputCostPer1k: 0,
-      },
-      {
         id: "nvidia/nemotron-3-ultra-550b-a55b",
         name: "Nemotron 3 Ultra 550B-A55B",
         contextWindow: 1_000_000,
@@ -45,7 +35,7 @@ export class NvidiaProvider extends BaseAIProvider {
     ];
   }
 
-  getDefaultModel(): string { return this.config.defaultModel || "z-ai/glm-5.3-flash"; }
+  getDefaultModel(): string { return this.config.defaultModel || "nvidia/nemotron-3-ultra-550b-a55b"; }
 
   protected selectModelForTask(options: AIChatOptions): string {
     const { preferSpeed, complexity, codeLength } = options;
