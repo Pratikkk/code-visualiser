@@ -8,7 +8,8 @@ import {
 } from "@/lib/ai-client";
 import { parseAiJson, validateAiTrace, type ParseTier } from "@/lib/ai-json";
 import { getProviderRegistry, providerTemplates } from "@/lib/ai-providers";
-import { buildAIHeaders } from "@/lib/ai-settings";
+import { getAIConfigFromHeaders, createProviderFromHeaders } from "@/lib/ai-settings";
+import type { AIProvider } from "@/lib/ai-providers/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -34,10 +35,31 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unsupported language" }, { status: 400 });
     }
 
-    // Extract AI config from headers (BYOK)
-    const aiHeaders = buildAIHeaders();
-    const providerId = body.providerId || aiHeaders["x-ai-model"] || "";
-    const modelId = body.modelId || aiHeaders["x-ai-model"] || "";
+    // Extract AI config from request headers (BYOK)
+    const byokConfig = getAIConfigFromHeaders(req.headers);
+    const byokProvider = createProviderFromHeaders(req.headers);
+
+    // Determine which provider to use: BYOK headers take precedence,
+    // then body.providerId, then registry default
+    let provider: AIProvider | undefined;
+    let resolvedModelId: string | undefined;
+
+    if (byokProvider) {
+      provider = byokProvider;
+      resolvedModelId = byokConfig.model || undefined;
+    } else {
+      const registry = getProviderRegistry();
+      const resolvedProviderId = body.providerId || registry.getDefaultProvider()?.id;
+      if (!resolvedProviderId) {
+        return NextResponse.json({ error: "No AI provider configured. Please add an AI provider in settings." }, { status: 400 });
+      }
+      const registry2 = getProviderRegistry();
+      provider = registry2.getProvider(resolvedProviderId);
+      if (!provider || !provider.isAvailable()) {
+        return NextResponse.json({ error: `AI provider '${resolvedProviderId}' is not available or not configured` }, { status: 400 });
+      }
+      resolvedModelId = body.modelId || undefined;
+    }
 
     // Few-shot examples to force JSON-only output
     const exampleLoop = {
@@ -217,18 +239,9 @@ export async function POST(req: NextRequest) {
     // stalled model, so worst case ≈ 2× this, not 2×retry×models.
     const timeoutMs = needsLargeContext ? 120_000 : 60_000;
 
-    // Get provider registry and determine which provider/model to use
-    const registry = getProviderRegistry();
-    const resolvedProviderId = providerId || registry.getDefaultProvider()?.id;
-    
-    if (!resolvedProviderId) {
-      return NextResponse.json({ error: "No AI provider configured. Please add an AI provider in settings." }, { status: 400 });
-    }
-
-    const registry2 = getProviderRegistry();
-    const provider = registry2.getProvider(resolvedProviderId);
+    // Provider already resolved above (BYOK headers or registry default)
     if (!provider || !provider.isAvailable()) {
-      return NextResponse.json({ error: `AI provider '${resolvedProviderId}' is not available or not configured` }, { status: 400 });
+      return NextResponse.json({ error: "No AI provider configured or available. Please add an AI provider in settings." }, { status: 400 });
     }
 
     // Use fallback chain with auto model selection
@@ -252,8 +265,8 @@ export async function POST(req: NextRequest) {
       };
 
       // If specific model requested, use it directly
-      if (modelId) {
-        raw = await provider.chatCompletionWithModel(modelId, {
+      if (resolvedModelId) {
+        raw = await provider.chatCompletionWithModel(resolvedModelId, {
           ...chatOpts,
           max_tokens: maxTokens,
         });
