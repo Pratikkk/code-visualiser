@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { chatCompletionWithFallback, estimateCodeTokens, detectCodeComplexity } from "@/lib/ai-client";
 import { parseAiJson, validateQuizQuestions } from "@/lib/ai-json";
 import { getProviderRegistry } from "@/lib/ai-providers";
-import { buildAIHeaders } from "@/lib/ai-settings";
+import { getAIConfigFromHeaders, createProviderFromHeaders } from "@/lib/ai-settings";
+import type { AIProvider } from "@/lib/ai-providers/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -65,11 +66,12 @@ interface QuizBody {
   language?: string;
   output?: string[];
   providerId?: string;
+  modelId?: string;
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as { code?: string; language?: string; output?: string[]; providerId?: string };
+    const body = (await req.json()) as { code?: string; language?: string; output?: string[]; providerId?: string; modelId?: string };
     const lang = body?.language ?? "javascript";
     if (!body?.code || typeof body.code !== "string") {
       return NextResponse.json({ error: "Missing code" }, { status: 400 });
@@ -99,23 +101,30 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join("\n");
 
-    // Extract AI config from headers (BYOK)
-    const aiHeaders = buildAIHeaders();
-    const providerId = body.providerId || aiHeaders["x-ai-model"] || "";
-    const modelId = aiHeaders["x-ai-model"] || "";
+    // Extract AI config from request headers (BYOK)
+    const byokConfig = getAIConfigFromHeaders(req.headers);
+    const byokProvider = createProviderFromHeaders(req.headers);
 
-    // Get provider registry and determine which provider to use
-    const registry = await getProviderRegistry();
-    const resolvedProviderId = providerId || registry.getDefaultProvider()?.id;
-    
-    if (!resolvedProviderId) {
-      return NextResponse.json({ error: "No AI provider configured. Please add an AI provider in settings." }, { status: 400 });
-    }
+    // Determine which provider to use: BYOK headers take precedence,
+    // then body.providerId, then registry default
+    let provider: AIProvider | undefined;
+    let resolvedModelId: string | undefined;
 
-    const registry2 = await getProviderRegistry();
-    const provider = registry2.getProvider(resolvedProviderId);
-    if (!provider || !provider.isAvailable()) {
-      return NextResponse.json({ error: "AI provider is not available or not configured" }, { status: 400 });
+    if (byokProvider) {
+      provider = byokProvider;
+      resolvedModelId = byokConfig.model || undefined;
+    } else {
+      const registry = await getProviderRegistry();
+      const resolvedProviderId = body.providerId || registry.getDefaultProvider()?.id;
+      if (!resolvedProviderId) {
+        return NextResponse.json({ error: "No AI provider configured. Please add an AI provider in settings." }, { status: 400 });
+      }
+      const registry2 = await getProviderRegistry();
+      provider = registry2.getProvider(resolvedProviderId);
+      if (!provider || !provider.isAvailable()) {
+        return NextResponse.json({ error: `AI provider '${resolvedProviderId}' is not available or not configured` }, { status: 400 });
+      }
+      resolvedModelId = body.modelId || undefined;
     }
 
     // Quiz needs reliable JSON output
@@ -137,7 +146,7 @@ export async function POST(req: NextRequest) {
       language: lang,
       complexity,
       requireJsonMode: true,  // Critical for quiz format
-      modelId: modelId || undefined,
+      modelId: resolvedModelId,
     }, 1, 1000);
 
     if (!raw.trim()) {
