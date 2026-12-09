@@ -109,18 +109,6 @@ export interface ModelInfo {
 }
 
 export const MODEL_REGISTRY: Record<string, ModelInfo> = {
-  "glm-5-3-flash": {
-    id: "z-ai/glm-5.3-flash",
-    name: "GLM 5 3 Flash",
-    activeParams: "18B (MoE)",
-    totalParams: "320B",
-    contextWindow: 1_000_000,
-    strengths: ["1M-context", "fast", "hybrid-attention", "reasoning", "tool-calling", "fp8-weights", "coding"],
-    speedTier: "fast",
-    jsonModeReliable: false,
-    bestFor: ["large-codebase", "fast-reasoning", "tool-calling", "general-purpose", "long-context", "simple-traces", "quick-explanations"],
-    freeEndpoint: true,
-  },
   "nemotron-3-ultra-550b-a55b": {
     id: "nvidia/nemotron-3-ultra-550b-a55b",
     name: "Nemotron 3 Ultra 550B-A55B",
@@ -136,16 +124,15 @@ export const MODEL_REGISTRY: Record<string, ModelInfo> = {
 };
 
 export const DEFAULT_FALLBACK_CHAIN = [
-  "glm-5-3-flash",
   "nemotron-3-ultra-550b-a55b",
 ];
 
 export const TASK_MODEL_PREFERENCES: Record<string, string[]> = {
-  analyze: ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"],
-  explain: ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"],
-  quiz: ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"],
-  complexity: ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"],
-  chat: ["glm-5-3-flash", "nemotron-3-ultra-550b-a55b"],
+  analyze: ["nemotron-3-ultra-550b-a55b"],
+  explain: ["nemotron-3-ultra-550b-a55b"],
+  quiz: ["nemotron-3-ultra-550b-a55b"],
+  complexity: ["nemotron-3-ultra-550b-a55b"],
+  chat: ["nemotron-3-ultra-550b-a55b"],
 };
 
 export function getModelId(key: string): string {
