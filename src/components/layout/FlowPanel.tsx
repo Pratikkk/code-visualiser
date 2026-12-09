@@ -5,11 +5,17 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { SecondaryButton } from "@/components/ui/secondary-button";
 import { AlertBanner } from "@/components/ui/alert-banner";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { FlowChartCanvas } from "@/components/visualizer/FlowChartCanvas";
 import { SqlTablesView } from "@/components/visualizer/SqlTablesView";
 import { TimelineScrubber } from "@/components/visualizer/TimelineScrubber";
@@ -50,7 +56,6 @@ import {
   Settings,
 } from "lucide-react";
 import { SPEEDS } from "@/lib/constants";
-import { SPEEDS } from "@/lib/constants";
 
 interface FlowPanelProps {
   flow: any;
@@ -58,7 +63,7 @@ interface FlowPanelProps {
   sqlRun: any;
   steps: any[];
   stepIdx: number;
-  setStepIdx: (idx: number) => void;
+  setStepIdx: (val: any) => void;
   activeNodeId: string | null;
   visitedIds: Set<string>;
   selectedNodeId: string | null;
@@ -67,17 +72,17 @@ interface FlowPanelProps {
   analyzing: boolean;
   atEnd: boolean;
   playing: boolean;
-  setPlaying: (playing: boolean) => void;
+  setPlaying: (val: any) => void;
   speedMs: number;
   setSpeedMs: (v: number) => void;
   narrate: boolean;
-  setNarrate: (v: boolean) => void;
+  setNarrate: (val: any) => void;
   sfxOn: boolean;
-  setSfxOn: (v: boolean) => void;
+  setSfxOn: (val: any) => void;
   loop: boolean;
-  setLoop: (v: boolean) => void;
+  setLoop: (val: any) => void;
   predictMode: boolean;
-  setPredictMode: (v: boolean) => void;
+  setPredictMode: (val: any) => void;
   predScore: { correct: number; wrong: number; streak: number; best: number };
   pendingQ: any;
   stop: () => void;
@@ -88,20 +93,25 @@ interface FlowPanelProps {
   langLabel: (id: string) => string;
   copyShareLink: () => void;
   exportReport: () => void;
-  steps: any[];
-  isSql: boolean;
   setSchemaOpen: (open: boolean) => void;
   learning: any;
   levelForXp: (xp: number) => { level: number; title: string };
+  sideTab: string | null;
+  setSideTab: (tab: string) => void;
+  complexity: any;
+  insights: any;
+  handleNodeClick: (id: string) => void;
+  breakpoints: Set<number>;
+  setPausedByBreakpoint: (val: any) => void;
+  setPendingQ: (val: any) => void;
+  runsLocally: boolean;
+  runVisualize: () => void;
+  langSamples: Record<string, any>;
   dailyChallenge: any;
   dailyDone: boolean;
   challengeLoaded: boolean;
   loadSample: (id: string) => void;
   onPredictModeToggle: () => void;
-  predictMode: boolean;
-  predScore: { correct: number; wrong: number; streak: number; best: number };
-  copyShareLink: () => void;
-  exportReport: () => void;
   onLoadChallenge: () => void;
 }
 
@@ -141,20 +151,24 @@ export function FlowPanel({
   langLabel,
   copyShareLink,
   exportReport,
-  steps: stepsProp,
-  isSql: isSqlProp,
   setSchemaOpen,
   learning,
   levelForXp,
+  sideTab,
+  setSideTab,
+  complexity,
+  insights,
+  handleNodeClick,
+  breakpoints,
+  setPausedByBreakpoint,
+  setPendingQ,
+  runsLocally,
+  runVisualize,
+  langSamples,
   dailyChallenge,
   dailyDone,
   challengeLoaded,
   loadSample,
-  onPredictModeToggle,
-  predictMode,
-  predScore,
-  copyShareLink,
-  exportReport,
   onLoadChallenge,
 }: FlowPanelProps) {
   return (
