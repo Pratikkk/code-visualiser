@@ -4,6 +4,7 @@ import {
   extractBalancedJsonSpan,
   extractAllBalancedSpans,
   validateAiTrace,
+  validateQuizQuestions,
 } from "@/lib/ai-json";
 
 describe("extractBalancedJsonSpan", () => {
@@ -154,4 +155,146 @@ describe("validateAiTrace", () => {
     expect(result.ok).toBe(true);
     expect(result.trace!.error).toEqual({ message: "Syntax error on line 3", line: 3 });
   });
+
+  it("drops steps referencing unknown nodes", () => {
+    const result = validateAiTrace({
+      nodes: [{ id: "n1", kind: "start", label: "START", line: 1, col: 0, row: 0, section: "main" }],
+      edges: [],
+      steps: [
+        { nodeId: "n1", desc: "start", line: 1, vars: [] },
+        { nodeId: "unknown", desc: "bad step", line: 2, vars: [] }, // unknown node
+      ],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.trace!.steps).toHaveLength(1);
+    expect(result.dropped?.steps).toBe(1);
+  });
+
+  it("validates steps with vars", () => {
+    const result = validateAiTrace({
+      nodes: [{ id: "n1", kind: "start", label: "START", line: 1, col: 0, row: 0, section: "main" }],
+      edges: [],
+      steps: [
+        {
+          nodeId: "n1",
+          desc: "start",
+          line: 1,
+          vars: [
+            { name: "x", value: "42", scope: "global" },
+            { name: "", value: "bad", scope: "global" }, // invalid: empty name
+          ],
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.trace!.steps[0].vars).toHaveLength(1);
+    expect(result.dropped?.vars).toBe(1);
+  });
+
+  it("rejects steps with all invalid vars", () => {
+    const result = validateAiTrace({
+      nodes: [{ id: "n1", kind: "start", label: "START", line: 1, col: 0, row: 0, section: "main" }],
+      edges: [],
+      steps: [
+        {
+          nodeId: "n1",
+          desc: "start",
+          line: 1,
+          vars: [
+            { name: "", value: null, scope: "global" }, // invalid
+          ],
+        },
+      ],
+    });
+    // Step has no valid vars but the step itself is valid
+    expect(result.ok).toBe(true);
+    expect(result.trace!.steps[0].vars).toEqual([]);
+  });
+
+  it("validates edges referencing existing nodes", () => {
+    const result = validateAiTrace({
+      nodes: [
+        { id: "n1", kind: "start", label: "START", line: 1, col: 0, row: 0, section: "main" },
+        { id: "n2", kind: "process", label: "PROC", line: 1, col: 0, row: 1, section: "main" },
+      ],
+      edges: [
+        { id: "e1", from: "n1", to: "n2", kind: "main" },
+        { id: "e2", from: "n1", to: "unknown", kind: "main" }, // references unknown node
+      ],
+      steps: [{ nodeId: "n1", desc: "start", line: 1, vars: [] }],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.trace!.edges).toHaveLength(1);
+    expect(result.dropped?.edges).toBe(1);
+  });
 });
+
+describe("validateQuizQuestions", () => {
+  it("accepts valid quiz with questions array", () => {
+    const result = validateQuizQuestions({
+      questions: [
+        { question: "What is 2+2?", options: ["3", "4", "5"], answer: 1, explanation: "2+2=4" },
+        { question: "Capital of France?", options: ["London", "Paris"], answer: 1, explanation: "Paris is capital" },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.questions).toHaveLength(2);
+  });
+
+  it("accepts bare questions array", () => {
+    const result = validateQuizQuestions([
+      { question: "Q1?", options: ["A", "B"], answer: 0, explanation: "A is correct" },
+    ]);
+    expect(result.ok).toBe(true);
+    expect(result.questions).toHaveLength(1);
+  });
+
+  it("rejects non-object", () => {
+    const result = validateQuizQuestions("not valid");
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("expected");
+  });
+
+  it("rejects questions without questions key", () => {
+    const result = validateQuizQuestions({ other: [] });
+    expect(result.ok).toBe(false);
+  });
+
+  it("drops invalid questions", () => {
+    const result = validateQuizQuestions({
+      questions: [
+        { question: "Valid?", options: ["A", "B"], answer: 0, explanation: "ok" },
+        { question: "", options: [], answer: -1, explanation: "" }, // invalid
+      ],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.questions).toHaveLength(1);
+    expect(result.dropped).toBe(1);
+  });
+
+  it("rejects when no valid questions remain", () => {
+    const result = validateQuizQuestions({
+      questions: [
+        { question: "", options: [], answer: -1, explanation: "" },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain("no valid quiz questions");
+  });
+
+  it("limits options to 6 and answer must be valid index", () => {
+    const result = validateQuizQuestions({
+      questions: [
+        {
+          question: "Q?",
+          options: ["1", "2", "3", "4", "5", "6", "7"],
+          answer: 5, // valid index (0-based) within 6 options
+          explanation: "ok",
+        },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    expect(result.questions![0].options).toHaveLength(6);
+  });
+});
+
