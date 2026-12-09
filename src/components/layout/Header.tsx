@@ -45,8 +45,6 @@ interface HeaderProps {
   onPredictModeToggle: () => void;
   predictMode: boolean;
   predScore: { correct: number; wrong: number; streak: number; best: number };
-  copyShareLink: () => void;
-  exportReport: () => void;
   onLoadChallenge: () => void;
 }
 
