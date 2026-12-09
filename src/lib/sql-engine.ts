@@ -1246,6 +1246,7 @@ function parseDelete(p: Parser, db: SqlTable[], line: number, text: string): Sql
 }
 
 function parseDrop(p: Parser, db: SqlTable[], line: number, text: string): SqlStep {
+  p.expectKw("TABLE");
   const ifExists = p.isKw("IF") && (() => (p.next(), p.expectKw("EXISTS"), true))();
   const name = p.expectIdent();
   p.expectEnd();
