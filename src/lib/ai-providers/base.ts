@@ -26,7 +26,7 @@ export abstract class BaseAIProvider implements AIProvider {
   protected getClient(): OpenAI {
     if (!this.client) {
       this.client = new OpenAI({
-        apiKey: this.config.apiKey,
+        apiKey: this.config.apiKey || "not-required",
         baseURL: this.config.baseUrl,
         organization: this.config.organizationId,
       });
@@ -137,7 +137,9 @@ export abstract class BaseAIProvider implements AIProvider {
 
   validateConfig(): { valid: boolean; errors: string[] } {
     const errors: string[] = [];
-    if (!this.config.apiKey) errors.push("No API key configured for provider");
+    if (!this.config.apiKey && this.config.type !== "custom") {
+      errors.push("No API key configured for provider");
+    }
     if (this.config.models.length === 0) errors.push("No models configured for provider");
     if (this.config.enabled === false) errors.push("Provider is disabled");
     return { valid: errors.length === 0, errors };
