@@ -201,6 +201,17 @@ export default function Home() {
             setSchemaOpen={setSchemaOpen}
             learning={learning}
             levelForXp={levelForXp}
+            sideTab={sideTab}
+            setSideTab={setSideTab}
+            complexity={complexity}
+            insights={insights}
+            setPendingQ={setPendingQ}
+            handleNodeClick={handleNodeClick}
+            breakpoints={breakpoints}
+            setPausedByBreakpoint={setPausedByBreakpoint}
+            runsLocally={runsLocally}
+            runVisualize={runVisualize}
+            langSamples={langSamples}
             dailyChallenge={dailyChallenge}
             dailyDone={dailyDone}
             challengeLoaded={challengeLoaded}
